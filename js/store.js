@@ -55,6 +55,12 @@ export class Store {
     return { app, sheet };
   }
 
+  shownOn(date) {
+    const { app, sheet } = this.sessionsOn(date);
+    const slots = new Set(app.map((s) => s.slot));
+    return [...app, ...sheet.filter((s) => !slots.has(s.slot))].sort((a, b) => a.slot.localeCompare(b.slot));
+  }
+
   get(key) {
     return this.appSessions.find((s) => sessionKey(s.date, s.slot) === key) || null;
   }

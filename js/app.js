@@ -1,5 +1,5 @@
 import {
-  todayISO, displayType, normType, isLiftType, sessionKey, cloneStructure,
+  todayISO, displayType, normType, isLiftType, isFootType, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
 } from './core.js';
 import { auth } from './google.js';
@@ -48,8 +48,8 @@ function route() {
 }
 const go = (h) => { location.hash = h; };
 
-window.addEventListener('hashchange', () => { draft = null; render(); window.scrollTo(0, 0); });
-store.on(() => { renderStatus(); if (route().name !== 's') render(); });
+window.addEventListener('hashchange', () => { draft = null; dayEdit = null; render(); window.scrollTo(0, 0); });
+store.on(() => { renderStatus(); if (route().name !== 's' && !dayEdit) render(); });
 window.addEventListener('online', () => store.sync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) store.sync(); });
 
@@ -116,17 +116,16 @@ function renderWeek(anchor) {
       <button class="btn ghost" data-go="#/week/${addDays(start, 7)}">›</button>
     </div>
     <div class="row-actions"><button class="btn small" data-go="#/week/${today}">This week</button><button class="btn small" data-go="#/month/${start.slice(0, 7)}">Month</button></div>
+    ${weekMilesCard(start)}
     <div class="week">`;
   for (let i = 0; i < 7; i++) {
     const d = addDays(start, i);
-    const { app, sheet } = store.sessionsOn(d);
-    const appSlots = new Set(app.map((s) => s.slot));
-    const shown = [...app, ...sheet.filter((s) => !appSlots.has(s.slot))].sort((a, b) => a.slot.localeCompare(b.slot));
+    const shown = store.shownOn(d);
     html += `<a class="day-row ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}" href="#/day/${d}">
       <div class="day-date"><span>${DOW[toDate(d).getDay()]}</span><b>${toDate(d).getDate()}</b></div>
       <div class="day-body">${shown.length ? shown.map((s) => `
         <div class="sess-line"><span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(displayType(s.type) || 'Workout')}</span>
-        <span class="muted small">${s.exercises.length ? `${s.exercises.length} ex${s.exercises.some(hasData) ? '' : ' · planned'}` : s.miles ? `${esc(s.miles)} mi` : ''}${s.source === 'sheet' ? ' · sheet' : ''}</span></div>`).join('') : '<span class="muted small">Nothing planned</span>'}
+        <span class="muted small">${[s.exercises.length ? `${s.exercises.length} ex${s.exercises.some(hasData) ? '' : ' · planned'}` : '', s.miles ? `${esc(s.miles)} mi` : '', s.source === 'sheet' ? 'sheet' : ''].filter(Boolean).join(' · ')}</span></div>`).join('') : '<span class="muted small">Nothing planned</span>'}
       </div></a>`;
   }
   html += '</div>';
@@ -152,9 +151,7 @@ function renderMonth(ym) {
   for (let i = 0; i < 42; i++) {
     const d = addDays(start, i);
     if (i >= 35 && d.slice(0, 7) !== ym) break;
-    const { app, sheet } = store.sessionsOn(d);
-    const appSlots = new Set(app.map((s) => s.slot));
-    const shown = [...app, ...sheet.filter((s) => !appSlots.has(s.slot))].sort((a, b) => a.slot.localeCompare(b.slot));
+    const shown = store.shownOn(d);
     html += `<a class="mc ${d.slice(0, 7) !== ym ? 'out' : ''} ${d === today ? 'today' : ''}" href="#/day/${d}">
       <span class="mn">${toDate(d).getDate()}</span>
       ${shown.map((s) => `<span class="mt ${typeClass(s.type)}">${esc((displayType(s.type) || 'W').slice(0, 4))}</span>`).join('')}
@@ -164,28 +161,73 @@ function renderMonth(ym) {
   $app.innerHTML = html;
 }
 
-function sessionBlock(s, editable) {
+function weekMilesCard(start) {
+  let total = 0;
+  const parts = [];
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(start, i);
+    for (const x of store.shownOn(d)) {
+      const m = parseFloat(x.miles);
+      if (!isNaN(m) && m > 0) { total += m; parts.push(`${DOW[toDate(d).getDay()]} ${fmtNum(m)}`); }
+    }
+  }
+  return `<div class="card miles-card"><div><span class="lbl">Weekly mileage</span><b class="miles-total">${fmtNum(total)} mi</b></div>
+    <div class="small muted">${parts.join(' · ') || 'No miles logged yet'}</div></div>`;
+}
+
+let dayEdit = null; // { key, what: 'type' | 'miles' }
+
+function sessionBlock(s) {
+  const editable = s.source === 'app';
+  const key = sessionKey(s.date, s.slot);
+  const editing = dayEdit && dayEdit.key === key ? dayEdit.what : null;
+  const showMiles = isFootType(s.type) || s.miles;
+  const types = [...new Set([...QUICK_TYPES, 'Walk', 'Hike', ...store.history.types().filter((t) => t && t.length < 18)])];
   return `<div class="card">
     <div class="card-head">
       <span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(displayType(s.type) || 'Workout')}</span>
-      ${s.miles ? `<span class="muted small">${esc(s.miles)} mi</span>` : ''}
-      <span class="muted small src">${s.source === 'sheet' ? 'Training Plan (read only)' : 'App'}</span>
+      ${s.miles ? `<span class="small"><b>${esc(s.miles)}</b> mi</span>` : ''}
+      <span class="muted small src">${editable ? 'App' : 'Training Plan'}</span>
     </div>
     ${s.exercises.map((e) => `<div class="ex-mini">
       <a href="#/ex/${encodeURIComponent(e.name)}/${encodeURIComponent(e.variation)}"><b>${esc(e.name)}</b> <span class="muted">${esc(e.variation)}</span></a>
       <div class="small">${esc(setsLine(e)) || '<span class="muted">planned</span>'}</div></div>`).join('')}
     ${s.notes ? `<p class="small muted">${esc(s.notes)}</p>` : ''}
-    <div class="row-actions">
-      ${editable ? `<button class="btn primary" data-go="#/s/${s.date}/${s.slot}">Open</button>`
-        : `${s.exercises.length ? `<button class="btn" data-repeat="${s.date}|${s.slot}">Repeat this workout</button>` : ''}
-           <button class="btn" data-go="#/new/${s.date}/${s.slot}/${encodeURIComponent(displayType(s.type))}">Log in app</button>`}
+    ${editing === 'type' ? `<div class="edit-panel">
+      <span class="lbl">Change workout type</span>
+      <div class="chips">${types.map((t) => `<button class="chip ${typeClass(t)} ${normType(t) === normType(s.type) ? 'sel' : ''}" data-settype="${key}" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      <div class="inline"><input id="typeOther" placeholder="Other type"><button class="btn" data-settype="${key}" data-other="1">Use</button></div>
+      <button class="btn small" data-dayedit="">Cancel</button>
+    </div>` : ''}
+    ${editing === 'miles' ? `<div class="edit-panel">
+      <span class="lbl">Miles</span>
+      <div class="inline"><input id="milesIn" inputmode="decimal" value="${esc(s.miles)}" placeholder="0.0"><button class="btn primary" data-setmiles="${key}">Save</button></div>
+      <button class="btn small" data-dayedit="">Cancel</button>
+    </div>` : ''}
+    <div class="row-actions" ${editing ? 'hidden' : ''}>
+      ${editable ? `<button class="btn primary" data-go="#/s/${s.date}/${s.slot}">Open</button>` : ''}
+      <button class="btn" data-dayedit="${key}|type">Change type</button>
+      ${showMiles ? `<button class="btn" data-dayedit="${key}|miles">${s.miles ? 'Edit miles' : '+ Add miles'}</button>` : ''}
+      ${!editable && s.exercises.length ? `<button class="btn" data-repeat="${s.date}|${s.slot}">Repeat this workout</button>` : ''}
+      ${!editable && !s.exercises.length && isLiftType(s.type) ? `<button class="btn" data-go="#/new/${s.date}/${s.slot}/${encodeURIComponent(displayType(s.type))}">Plan this workout</button>` : ''}
     </div></div>`;
+}
+
+// Edit a session's type or miles from the day view. A Training Plan entry is
+// copied into the app tab with the change; the Training Plan row is never touched.
+function patchSession(key, patch) {
+  const [date, slot] = key.split('|');
+  const cur = store.get(key) || store.sheetSessions.find((x) => x.date === date && x.slot === slot);
+  const base = cur ? JSON.parse(JSON.stringify(cur)) : { date, slot, type: '', miles: '', notes: '', exercises: [] };
+  store.upsert({ ...base, ...patch });
+  dayEdit = null;
+  renderDay(date);
 }
 
 function renderDay(date) {
   date = date || todayISO();
-  const { app, sheet } = store.sessionsOn(date);
-  const used = new Set(app.map((s) => s.slot));
+  const shown = store.shownOn(date);
+  const used = new Set(shown.map((s) => s.slot));
   $app.innerHTML = `
     <div class="bar">
       <button class="btn ghost" data-go="#/day/${addDays(date, -1)}">‹</button>
@@ -193,13 +235,14 @@ function renderDay(date) {
       <button class="btn ghost" data-go="#/day/${addDays(date, 1)}">›</button>
     </div>
     <div class="row-actions"><button class="btn small" data-go="#/week/${date}">Week</button></div>
-    ${app.map((s) => sessionBlock(s, true)).join('')}
-    ${sheet.map((s) => sessionBlock(s, false)).join('')}
-    ${!app.length && !sheet.length ? '<p class="muted center-text">Nothing on this day yet.</p>' : ''}
+    ${shown.map((s) => sessionBlock(s)).join('')}
+    ${!shown.length ? '<p class="muted center-text">Nothing on this day yet.</p>' : ''}
     <div class="row-actions">
       ${!used.has('AM') ? `<button class="btn primary" data-go="#/new/${date}/AM">+ AM session</button>` : ''}
       ${!used.has('PM') ? `<button class="btn primary" data-go="#/new/${date}/PM">+ PM session</button>` : ''}
     </div>`;
+  const mi = document.getElementById('milesIn');
+  if (mi) mi.focus();
 }
 
 // Repeat a past session onto a chosen date.
@@ -578,6 +621,26 @@ function renderSettings() {
 document.addEventListener('click', (ev) => {
   const g = ev.target.closest('[data-go]');
   if (g) { ev.preventDefault(); go(g.dataset.go); return; }
+  const de = ev.target.closest('[data-dayedit]');
+  if (de) {
+    const v = de.dataset.dayedit;
+    dayEdit = v ? { key: v.split('|').slice(0, 2).join('|'), what: v.split('|')[2] } : null;
+    renderDay(route().args[0]);
+    return;
+  }
+  const stp = ev.target.closest('[data-settype]');
+  if (stp) {
+    const t = stp.dataset.other ? (document.getElementById('typeOther').value || '').trim() : stp.dataset.v;
+    if (t) patchSession(stp.dataset.settype, { type: displayType(t) });
+    return;
+  }
+  const sm = ev.target.closest('[data-setmiles]');
+  if (sm) {
+    const v = document.getElementById('milesIn').value.trim();
+    if (v && isNaN(parseFloat(v))) { alert('Miles should be a number, like 3 or 4.5'); return; }
+    patchSession(sm.dataset.setmiles, { miles: v });
+    return;
+  }
   const rp = ev.target.closest('[data-repeat]');
   if (rp) { ev.preventDefault(); repeatSession(rp.dataset.repeat); }
 });

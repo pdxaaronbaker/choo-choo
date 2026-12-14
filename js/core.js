@@ -42,6 +42,11 @@ export function displayType(t) {
   return n.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+// Walking, running and hiking: the activities that log miles.
+export function isFootType(t) {
+  return /\b(run|running|jog|walk|hike|hiking|trail)\b/.test(normType(t));
+}
+
 export function isLiftType(t) {
   const n = normType(t);
   return !!n && !NON_LIFT.includes(n);

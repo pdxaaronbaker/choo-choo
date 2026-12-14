@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8"><title>ui test 2</title>
+<style>body{margin:0}iframe{width:390px;height:1100px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Change type, miles entry, weekly mileage (demo mode).
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const stop = parseInt(new URLSearchParams(location.search).get('stop') || '99', 10);
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+(async () => {
+  localStorage.clear();
+  const t = new Date(); t.setHours(12); const start = new Date(t); start.setDate(t.getDate() - 42);
+  const runDay = new Date(start); runDay.setDate(start.getDate() + 31); // demo pattern: day 31 is a 3 mile run
+  const surfDay = new Date(start); surfDay.setDate(start.getDate() + 29);
+  f.src = '../index.html?demo=1#/week/' + iso(runDay); await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  try {
+    log('weekly mileage card: ' + q('.miles-card').textContent.trim().replace(/\s+/g, ' '));
+    if (stop <= 1) return;
+    W.location.hash = '#/day/' + iso(surfDay); await wait(300);
+    log('surf day buttons: ' + qa('.card .row-actions .btn').map(b => b.textContent.trim()).join(' | '));
+    qa('[data-dayedit]').find(b => b.textContent.includes('Change type')).click(); await wait(200);
+    log('type chips: ' + qa('[data-settype][data-v]').map(b => b.dataset.v).join(', '));
+    if (stop <= 2) return;
+    qa('[data-settype][data-v]').find(b => b.dataset.v === 'Run').click(); await wait(200);
+    log('after change: ' + q('.card-head').textContent.trim().replace(/\s+/g, ' ') + ' | buttons: ' + qa('.card .row-actions .btn').map(b => b.textContent.trim()).join(' | '));
+    qa('[data-dayedit]').find(b => b.textContent.includes('miles')).click(); await wait(200);
+    const mi = q('#milesIn'); mi.value = '4.5';
+    if (stop <= 3) return;
+    q('[data-setmiles]').click(); await wait(200);
+    log('after miles: ' + q('.card-head').textContent.trim().replace(/\s+/g, ' '));
+    W.location.hash = '#/week/' + iso(runDay); await wait(300);
+    log('weekly mileage now: ' + q('.miles-card').textContent.trim().replace(/\s+/g, ' '));
+    await wait(3500);
+    const sheet = JSON.parse(W.localStorage.getItem('cc.demoSheet') || '[]');
+    log('test tab rows: ' + JSON.stringify(sheet.map(r => r.slice(0, 4))));
+    log('training plan untouched (source is regenerated read-only): ' + !W.localStorage.getItem('cc.demoSource'));
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>
