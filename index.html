@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
   <header class="top">
@@ -26,7 +26,14 @@
     <a href="#/day" data-r="day">Today</a>
     <a href="#/settings" data-r="settings">Settings</a>
   </nav>
-  <script src="config.js"></script>
-  <script type="module" src="js/app.js"></script>
+  <script>
+    // If the app module fails to load, show a reload button instead of a blank page.
+    setTimeout(function () {
+      var m = document.getElementById('app');
+      if (m && !m.innerHTML.trim()) m.innerHTML = '<div class="card"><b>The app did not load.</b><p class="small">Usually an old copy is cached. Tap reload.</p><button class="btn primary block" onclick="caches && caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}).finally(function(){location.reload()})">Reload</button></div>';
+    }, 4000);
+  </script>
+  <script src="config.js?v=4"></script>
+  <script type="module" src="js/app.js?v=4"></script>
 </body>
 </html>

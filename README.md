@@ -61,4 +61,5 @@ Open http://localhost:8765/?demo=1 for demo mode (sample data, nothing touches G
 ## Notes
 
 - Sign-in lasts about 1 hour. After that the app sends you back through Google (usually one tap). Nothing is lost, since edits are saved on the phone first.
+- Before each push, run `python3 release.py` so phones load a matching set of files.
 - To switch to writing the real tab later, change `appTab` in `config.js`. The app refuses to run if `appTab` and `sourceTab` are the same.

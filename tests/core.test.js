@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel } from '../js/core.js';
+import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;

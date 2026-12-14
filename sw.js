@@ -1,7 +1,7 @@
 // Network first for the app shell, cache as fallback so the app opens with no signal.
 // Google API calls are never cached.
-const CACHE = 'choo-v3';
-const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'js/app.js', 'js/core.js', 'js/store.js', 'js/google.js', 'js/demo.js', 'manifest.webmanifest', 'icons/icon-180.png'];
+const CACHE = 'choo-v4';
+const SHELL = ['./', 'index.html', 'styles.css?v=4', 'config.js?v=4', 'js/app.js?v=4', 'js/core.js?v=4', 'js/store.js?v=4', 'js/google.js?v=4', 'js/demo.js?v=4', 'manifest.webmanifest', 'icons/icon-180.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -13,7 +13,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return res; })
       .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html'))),
   );

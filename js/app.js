@@ -1,9 +1,9 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js';
-import { auth } from './google.js';
-import { Store } from './store.js';
+} from './core.js?v=4';
+import { auth } from './google.js?v=4';
+import { Store } from './store.js?v=4';
 
 // ---------- setup ----------
 
@@ -79,6 +79,21 @@ $status.addEventListener('click', () => {
 let draft = null; // working copy of the session being edited
 
 function render() {
+  try { renderRoute(); } catch (e) { showError(e); }
+}
+
+// Never leave a blank screen: show what broke and a way out.
+function showError(e) {
+  console.error(e);
+  $app.innerHTML = `<div class="card"><b>Something broke on this screen.</b>
+    <p class="small muted">${esc(e && (e.stack || e.message) || e)}</p>
+    <button class="btn primary block" onclick="location.reload()">Reload</button>
+    <button class="btn block" onclick="location.hash='#/week'">Go to week view</button></div>`;
+}
+window.addEventListener('error', (ev) => showError(ev.error || ev.message));
+window.addEventListener('unhandledrejection', (ev) => showError(ev.reason));
+
+function renderRoute() {
   const r = route();
   renderStatus();
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.r === r.name || (r.name === 'week' && a.dataset.r === 'week')));
