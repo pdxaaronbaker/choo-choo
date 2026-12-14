@@ -1,0 +1,55 @@
+<!doctype html><meta charset="utf-8"><title>ui test</title>
+<style>body{margin:0}iframe{width:390px;height:1400px;border:0}</style>
+<pre id="log"></pre>
+<script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Drives the real app in demo mode through the main flow and logs results.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const step = parseInt(new URLSearchParams(location.search).get('stop') || '99', 10);
+(async () => {
+  localStorage.clear();
+  f.src = '../index.html?demo=1#/week';
+  await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument;
+  const q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  try {
+    log('week rows: ' + qa('.day-row').length + ', chips: ' + qa('.day-row .chip').map(c => c.textContent).join(' | '));
+    if (step <= 1) return;
+    const today = new Date(); const iso = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
+    W.location.hash = `#/new/${iso}/PM/Push`; await wait(300);
+    const copy = q('[data-copy]');
+    log('copy button: ' + (copy ? copy.textContent.trim().replace(/\s+/g,' ') : 'MISSING'));
+    if (step <= 2) return;
+    copy.click(); await wait(400);
+    log('route: ' + W.location.hash + ', exercise cards: ' + qa('.ex').length);
+    log('first card last-line: ' + q('.ex .last').textContent.trim().replace(/\s+/g,' '));
+    // type a heavier first working set
+    const w = qa('.ex')[0].querySelectorAll('.set-row input.w')[1], r = qa('.ex')[0].querySelectorAll('.set-row input.r')[1];
+    w.value = '80'; w.dispatchEvent(new Event('input', { bubbles: true }));
+    r.value = '7'; r.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(100);
+    log('indicator set2: ' + qa('.ex')[0].querySelectorAll('.set-row .ind')[1].className + ' summary: ' + qa('.ex')[0].querySelector('.summary').textContent.trim().replace(/\s+/g,' '));
+    log('focus kept on reps input: ' + (D().activeElement === r || D().activeElement === D().body));
+    if (step <= 3) return;
+    // swap machine on exercise 1 and check last-line changes
+    const swap = qa('.ex')[0].querySelector('[data-act="swap"]');
+    log('swap option: ' + (swap ? swap.dataset.v : 'none'));
+    if (swap) { swap.click(); await wait(200); log('after swap last-line: ' + q('.ex .last').textContent.trim().replace(/\s+/g,' ')); }
+    if (step <= 4) return;
+    await wait(3500); // let debounced sync run
+    const sheet = JSON.parse(W.localStorage.getItem('cc.demoSheet') || '[]');
+    log('rows written to demo Claude Testing tab: ' + sheet.length + ', first: ' + JSON.stringify(sheet[0]) + ', second: ' + JSON.stringify(sheet[1]));
+    log('dirty after sync: ' + W.localStorage.getItem('cc.dirty'));
+    // history page
+    W.location.hash = '#/ex/Compound%20Chest/all'; await wait(300);
+    log('history rows: ' + qa('.hist-row').length);
+    W.location.hash = '#/month'; await wait(300);
+    log('month cells: ' + qa('.mc').length);
+    W.location.hash = `#/s/${iso}/PM`; await wait(300);
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>

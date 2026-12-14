@@ -1,0 +1,406 @@
+// Pure data logic: parsing the sheets, serializing, history lookups, overload math.
+// No DOM or network here so it can be tested on its own.
+
+const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const MONTHS = {
+  january: 1, february: 2, march: 3, april: 4, may: 5, june: 6,
+  july: 7, august: 8, september: 9, october: 10, november: 11, december: 12,
+};
+
+// Types that are not lifting sessions. Used to decide which slot (AM/PM) owns
+// the exercises on a Training Plan day when both slots have a label.
+const NON_LIFT = ['surf', 'run', 'rest', 'walk', 'sauna', 'hike', 'swim', 'yoga', 'bike', 'golf', 'off', 'travel'];
+
+export const SET_COLS = 5; // Training Plan has Set 1..Set 5 (columns G..K)
+export const APP_HEADER = ['Date', 'Session', 'Workout Type', 'Miles', 'Order', 'Exercise', 'Variation', 'Set', 'Weight', 'Reps', 'Notes', 'Updated'];
+
+const pad = (n) => String(n).padStart(2, '0');
+const cell = (row, i) => (row && row[i] != null ? String(row[i]).trim() : '');
+
+export function todayISO(d = new Date()) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function parseDateLabel(s) {
+  const m = /^([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})$/.exec((s || '').trim());
+  if (!m) return null;
+  const mo = MONTHS[m[1].toLowerCase()];
+  if (!mo) return null;
+  return `${m[3]}-${pad(mo)}-${pad(+m[2])}`;
+}
+
+export function normType(t) {
+  let s = (t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  s = s.replace(/\s*day$/, '').trim();
+  if (s === 'leg') s = 'legs';
+  return s;
+}
+
+export function displayType(t) {
+  const n = normType(t);
+  if (!n) return '';
+  return n.replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function isLiftType(t) {
+  const n = normType(t);
+  return !!n && !NON_LIFT.includes(n);
+}
+
+// "A1. Seated low-row" and "seated low-row " match each other.
+export function exKey(name) {
+  return (name || '').trim().toLowerCase().replace(/^[a-z]\d+\.\s*/, '').replace(/\s+/g, ' ');
+}
+export function varKey(v) {
+  return (v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+export function cleanName(name) {
+  return (name || '').trim().replace(/\s+/g, ' ');
+}
+
+export function sessionKey(date, slot) {
+  return `${date}|${slot}`;
+}
+
+// ---------- Training Plan (read only) ----------
+
+export function parseTrainingPlan(rows) {
+  const out = [];
+  let day = null;
+  let last = null;
+  let lastRow = -1;
+
+  const flush = () => {
+    if (!day) return;
+    const exercises = day.exercises.map((e) => {
+      const sets = [];
+      for (let j = 0; j < SET_COLS; j++) {
+        const w = e.w[j] || '';
+        const r = e.r[j] || '';
+        if (w || r) sets.push({ w, r });
+      }
+      return { name: cleanName(e.name), variation: cleanName(e.variation), sets, notes: '' };
+    });
+    const am = { slot: 'AM', type: day.am, miles: day.amMiles };
+    const pm = { slot: 'PM', type: day.pm, miles: day.pmMiles };
+    let owner = null;
+    if (exercises.length) {
+      if (am.type && !pm.type) owner = am;
+      else if (pm.type && !am.type) owner = pm;
+      else if (isLiftType(pm.type) && !isLiftType(am.type)) owner = pm;
+      else owner = am;
+    }
+    for (const s of [am, pm]) {
+      const ex = s === owner ? exercises : [];
+      if (!s.type && !ex.length && !s.miles) continue;
+      out.push({
+        id: `sheet:${day.date}:${s.slot}`,
+        source: 'sheet',
+        date: day.date,
+        slot: s.slot,
+        type: displayType(s.type) || (ex.length ? 'Workout' : ''),
+        miles: s.miles && s.miles !== '0' ? s.miles : '',
+        notes: '',
+        exercises: ex,
+      });
+    }
+    day = null;
+  };
+
+  rows.forEach((r, i) => {
+    const a = cell(r, 0);
+    const b = cell(r, 1);
+    if (WEEKDAYS.includes(a.toLowerCase()) && parseDateLabel(b)) {
+      flush();
+      day = { date: parseDateLabel(b), am: '', pm: '', amMiles: '', pmMiles: '', exercises: [] };
+      last = null;
+      return;
+    }
+    if (a === 'Day' || b === 'Total Mileage') { flush(); return; }
+    if (!day) return;
+
+    let m;
+    if ((m = /^AM:\s*(.*)$/i.exec(b))) { day.am = m[1].trim(); day.amMiles = cell(r, 2); }
+    else if ((m = /^PM:\s*(.*)$/i.exec(b))) { day.pm = m[1].trim(); day.pmMiles = cell(r, 2); }
+
+    const kind = cell(r, 5);
+    const vals = [6, 7, 8, 9, 10].map((k) => cell(r, k));
+    if (kind === 'Weight') {
+      const name = cell(r, 3);
+      if (name) {
+        last = { name, variation: cell(r, 4), w: vals, r: [] };
+        day.exercises.push(last);
+        lastRow = i;
+      } else last = null;
+    } else if (kind === 'Reps' && last && lastRow === i - 1) {
+      last.r = vals;
+    }
+  });
+  flush();
+  return out;
+}
+
+// ---------- Claude Testing tab (read/write) ----------
+
+export function parseAppRows(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    const date = cell(r, 0);
+    const slot = cell(r, 1).toUpperCase() === 'PM' ? 'PM' : 'AM';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const key = sessionKey(date, slot);
+    let s = map.get(key);
+    if (!s) {
+      s = { id: `app:${date}:${slot}`, source: 'app', date, slot, type: '', miles: '', notes: '', exercises: [] };
+      map.set(key, s);
+    }
+    const order = parseInt(cell(r, 4), 10);
+    const name = cell(r, 5);
+    if (!name || !order) {
+      s.type = cell(r, 2);
+      s.miles = cell(r, 3);
+      s.notes = cell(r, 10);
+      continue;
+    }
+    if (!s.type) s.type = cell(r, 2);
+    let ex = s.exercises[order - 1];
+    if (!ex) ex = s.exercises[order - 1] = { name, variation: cell(r, 6), notes: '', sets: [] };
+    const setNo = parseInt(cell(r, 7), 10);
+    if (setNo) ex.sets[setNo - 1] = { w: cell(r, 8), r: cell(r, 9) };
+    if (cell(r, 10)) ex.notes = cell(r, 10);
+  }
+  const out = [];
+  for (const s of map.values()) {
+    s.exercises = s.exercises.filter(Boolean).map((e) => ({ ...e, sets: e.sets.map((x) => x || { w: '', r: '' }) }));
+    out.push(s);
+  }
+  return sortSessions(out);
+}
+
+const toCell = (v) => {
+  const s = (v == null ? '' : String(v)).trim();
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : s;
+};
+
+export function sessionToRows(s, stamp = new Date().toISOString()) {
+  const base = [s.date, s.slot, s.type || ''];
+  const rows = [[...base, toCell(s.miles), '', '', '', '', '', '', s.notes || '', stamp]];
+  s.exercises.forEach((e, i) => {
+    const sets = e.sets.length ? e.sets : [null];
+    sets.forEach((st, j) => {
+      rows.push([
+        ...base, '', i + 1, cleanName(e.name), cleanName(e.variation),
+        st ? j + 1 : '', st ? toCell(st.w) : '', st ? toCell(st.r) : '',
+        j === 0 ? e.notes || '' : '', stamp,
+      ]);
+    });
+  });
+  return rows;
+}
+
+export function sortSessions(list) {
+  return list.sort((a, b) => (a.date === b.date ? a.slot.localeCompare(b.slot) : a.date.localeCompare(b.date)));
+}
+
+// ---------- Numbers and comparisons ----------
+
+// One cell can hold "60;65" (ramp sets packed in one cell). Pair weights with reps by position.
+export function pairs(set) {
+  const ws = String(set.w || '').split(';').map((x) => x.trim());
+  const rs = String(set.r || '').split(';').map((x) => x.trim());
+  const n = Math.max(ws.length, rs.length);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const w = ws[i] ?? ws[ws.length - 1] ?? '';
+    const r = rs[i] ?? '';
+    if (w === '' && r === '') continue;
+    out.push({ w: parseWeight(w), r: parseReps(r), bw: /^bw$/i.test(w) });
+  }
+  return out;
+}
+
+export function parseWeight(s) {
+  s = String(s || '').trim();
+  if (!s) return NaN;
+  if (/^bw$/i.test(s) || /^bar$/i.test(s)) return /^bar$/i.test(s) ? 45 : 0;
+  return parseFloat(s);
+}
+
+export function parseReps(s) {
+  s = String(s || '').trim();
+  const t = /^(\d+):(\d{2})$/.exec(s);
+  if (t && +t[1] < 3) return +t[1] * 60 + +t[2]; // 1:10 hold -> 70 seconds
+  if (/^:\d{2}$/.test(s)) return +s.slice(1);
+  return parseFloat(s);
+}
+
+// The heaviest pair in a set (ties broken by reps).
+export function bestPair(set) {
+  let best = null;
+  for (const p of pairs(set)) {
+    if (isNaN(p.w) && isNaN(p.r)) continue;
+    if (!best || (p.w || 0) > (best.w || 0) || ((p.w || 0) === (best.w || 0) && (p.r || 0) > (best.r || 0))) best = p;
+  }
+  return best;
+}
+
+export function topSet(ex) {
+  let best = null;
+  for (const s of ex.sets || []) {
+    const p = bestPair(s);
+    if (!p) continue;
+    if (!best || (p.w || 0) > (best.w || 0) || ((p.w || 0) === (best.w || 0) && (p.r || 0) > (best.r || 0))) best = p;
+  }
+  return best;
+}
+
+export function volume(ex) {
+  let v = 0;
+  for (const s of ex.sets || []) for (const p of pairs(s)) if (!isNaN(p.w) && !isNaN(p.r)) v += (p.w || 0) * p.r;
+  return v;
+}
+
+export function hasData(ex) {
+  return (ex.sets || []).some((s) => String(s.w || '').trim() || String(s.r || '').trim());
+}
+
+// 'up' | 'same' | 'down' | null
+export function compareSets(cur, prev) {
+  if (!cur || !prev) return null;
+  const a = bestPair(cur);
+  const b = bestPair(prev);
+  if (!a || !b || isNaN(a.w) && isNaN(a.r)) return null;
+  const aw = a.w || 0, bw = b.w || 0, ar = a.r || 0, br = b.r || 0;
+  if (String(cur.w).trim() === '' && String(cur.r).trim() === '') return null;
+  if (aw > bw) return 'up';
+  if (aw < bw) return 'down';
+  if (isNaN(a.r) || String(cur.r).trim() === '') return null;
+  if (ar > br) return 'up';
+  if (ar < br) return 'down';
+  return 'same';
+}
+
+export function fmtSet(s) {
+  if (!s) return '';
+  const w = String(s.w || '').trim();
+  const r = String(s.r || '').trim();
+  if (!w && !r) return '';
+  if (!r) return w;
+  if (!w) return `${r} reps`;
+  return `${w}×${r}`;
+}
+
+export function fmtNum(n) {
+  if (n == null || isNaN(n)) return '';
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
+}
+
+// ---------- History index ----------
+
+export class History {
+  constructor(sessions) {
+    // newest first
+    this.sessions = [...sessions].sort((a, b) => (a.date === b.date ? b.slot.localeCompare(a.slot) : b.date.localeCompare(a.date)));
+  }
+
+  *entries(name, before) {
+    const k = exKey(name);
+    for (const s of this.sessions) {
+      if (before && s.date >= before) continue;
+      for (const e of s.exercises) if (exKey(e.name) === k && hasData(e)) yield { session: s, ex: e };
+    }
+  }
+
+  last(name, variation, before) {
+    const v = varKey(variation);
+    for (const it of this.entries(name, before)) if (varKey(it.ex.variation) === v) return it;
+    return null;
+  }
+
+  lastAny(name, before) {
+    for (const it of this.entries(name, before)) return it;
+    return null;
+  }
+
+  // Every variation you've used for an exercise, most recent first.
+  variations(name, before) {
+    const seen = new Map();
+    for (const it of this.entries(name, before)) {
+      const v = varKey(it.ex.variation);
+      if (!seen.has(v)) seen.set(v, { variation: cleanName(it.ex.variation), date: it.session.date, top: topSet(it.ex), ex: it.ex, count: 0 });
+      seen.get(v).count++;
+    }
+    return [...seen.values()];
+  }
+
+  best(name, variation) {
+    const v = variation == null ? null : varKey(variation);
+    let best = null;
+    for (const it of this.entries(name)) {
+      if (v !== null && varKey(it.ex.variation) !== v) continue;
+      const t = topSet(it.ex);
+      if (t && !isNaN(t.w) && (!best || t.w > best.top.w || (t.w === best.top.w && t.r > best.top.r))) best = { top: t, date: it.session.date };
+    }
+    return best;
+  }
+
+  lastOfType(type, before) {
+    const n = normType(type);
+    for (const s of this.sessions) {
+      if (before && s.date >= before) continue;
+      if (normType(s.type) === n && s.exercises.some(hasData)) return s;
+    }
+    return null;
+  }
+
+  // Autocomplete lists
+  exerciseNames() {
+    const m = new Map();
+    for (const s of this.sessions) for (const e of s.exercises) {
+      const k = exKey(e.name);
+      if (k && !m.has(k)) m.set(k, cleanName(e.name).replace(/^[A-Za-z]\d+\.\s*/, ''));
+    }
+    return [...m.values()].sort((a, b) => a.localeCompare(b));
+  }
+
+  variationNames(name) {
+    const k = exKey(name);
+    const m = new Map();
+    for (const s of this.sessions) for (const e of s.exercises) {
+      if (k && exKey(e.name) !== k) continue;
+      const v = varKey(e.variation);
+      if (v && !m.has(v)) m.set(v, cleanName(e.variation));
+    }
+    return [...m.values()];
+  }
+
+  types() {
+    const m = new Map();
+    for (const s of this.sessions) {
+      const n = normType(s.type);
+      if (n && !m.has(n)) m.set(n, displayType(n));
+    }
+    return [...m.values()];
+  }
+}
+
+// Copy a session's structure (exercises, variations, set count) with empty values.
+export function cloneStructure(src, date, slot, type) {
+  return {
+    id: `app:${date}:${slot}`,
+    source: 'app',
+    date,
+    slot,
+    type: type || src.type,
+    miles: '',
+    notes: '',
+    exercises: src.exercises
+      .filter((e) => cleanName(e.name))
+      .map((e) => ({
+        name: cleanName(e.name),
+        variation: cleanName(e.variation),
+        notes: '',
+        sets: Array.from({ length: Math.max(e.sets.length, 1) }, () => ({ w: '', r: '' })),
+      })),
+  };
+}

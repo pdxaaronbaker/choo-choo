@@ -1,0 +1,119 @@
+// Google sign-in (OAuth implicit redirect flow) and Sheets API calls.
+// Redirect flow instead of a popup because popups break in iOS home screen apps.
+
+const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+const TOKEN_KEY = 'cc.token';
+
+export const auth = {
+  token() {
+    try {
+      const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
+      if (t && t.exp > Date.now() + 60_000) return t.value;
+    } catch {}
+    return null;
+  },
+
+  // Call once on page load. Picks up the token Google put in the URL hash.
+  handleRedirect() {
+    if (!location.hash.includes('access_token=')) {
+      if (location.hash.includes('error=')) {
+        const p = new URLSearchParams(location.hash.slice(1));
+        history.replaceState(null, '', location.pathname + location.search);
+        return { error: p.get('error') };
+      }
+      return null;
+    }
+    const p = new URLSearchParams(location.hash.slice(1));
+    const value = p.get('access_token');
+    const exp = Date.now() + (parseInt(p.get('expires_in') || '3600', 10) * 1000);
+    localStorage.setItem(TOKEN_KEY, JSON.stringify({ value, exp }));
+    const back = p.get('state') || '';
+    history.replaceState(null, '', location.pathname + location.search + (back ? '#' + decodeURIComponent(back) : ''));
+    return { ok: true };
+  },
+
+  signIn(clientId, returnHash = location.hash) {
+    const redirect = location.origin + location.pathname;
+    const q = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirect,
+      response_type: 'token',
+      scope: SCOPE,
+      include_granted_scopes: 'true',
+      state: encodeURIComponent((returnHash || '').replace(/^#/, '')),
+    });
+    const hint = localStorage.getItem('cc.hint');
+    if (hint) q.set('login_hint', hint);
+    location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + q.toString();
+  },
+
+  signOut() {
+    const t = this.token();
+    localStorage.removeItem(TOKEN_KEY);
+    if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + t, { method: 'POST' }).catch(() => {});
+  },
+};
+
+export class AuthError extends Error {}
+
+export class SheetsClient {
+  constructor(cfg) {
+    this.cfg = cfg;
+  }
+
+  async call(path, opts = {}) {
+    const token = auth.token();
+    if (!token) throw new AuthError('signed out');
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${this.cfg.spreadsheetId}${path}`, {
+      ...opts,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    });
+    if (res.status === 401) {
+      localStorage.removeItem(TOKEN_KEY);
+      throw new AuthError('token expired');
+    }
+    if (!res.ok) {
+      let msg = res.statusText;
+      try { msg = (await res.json()).error.message; } catch {}
+      throw new Error(`Sheets ${res.status}: ${msg}`);
+    }
+    return res.json();
+  }
+
+  q(tab, range) {
+    return `'${tab.replace(/'/g, "''")}'!${range}`;
+  }
+
+  async loadAll() {
+    const ranges = [this.q(this.cfg.sourceTab, 'A1:K'), this.q(this.cfg.appTab, 'A2:L')];
+    const params = ranges.map((r) => 'ranges=' + encodeURIComponent(r)).join('&');
+    const data = await this.call(`/values:batchGet?${params}&valueRenderOption=FORMATTED_VALUE`);
+    return {
+      sourceRows: data.valueRanges[0].values || [],
+      appRows: data.valueRanges[1].values || [],
+    };
+  }
+
+  async loadAppRows() {
+    const data = await this.call(`/values/${encodeURIComponent(this.q(this.cfg.appTab, 'A2:L'))}?valueRenderOption=FORMATTED_VALUE`);
+    return data.values || [];
+  }
+
+  // Rewrites the app tab body. Writes first, then clears leftover rows below,
+  // so a failed call never leaves the tab empty.
+  async writeAppRows(rows) {
+    if (rows.length) {
+      await this.call('/values:batchUpdate', {
+        method: 'POST',
+        body: JSON.stringify({
+          valueInputOption: 'RAW',
+          data: [{ range: this.q(this.cfg.appTab, `A2:L${rows.length + 1}`), values: rows }],
+        }),
+      });
+    }
+    await this.call('/values:batchClear', {
+      method: 'POST',
+      body: JSON.stringify({ ranges: [this.q(this.cfg.appTab, `A${rows.length + 2}:L`)] }),
+    });
+  }
+}
