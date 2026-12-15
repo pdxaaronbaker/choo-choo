@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js?v=11';
-import { auth } from './google.js?v=11';
-import { Store } from './store.js?v=11';
+} from './core.js?v=12';
+import { auth } from './google.js?v=12';
+import { Store } from './store.js?v=12';
 
 // ---------- setup ----------
 
@@ -163,7 +163,7 @@ function renderWeek(anchor) {
     html += `<a class="day-row ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}" href="#/day/${d}">
       <div class="day-date"><span>${DOW[toDate(d).getDay()]}</span><b>${toDate(d).getDate()}</b></div>
       <div class="day-body">${shown.length ? shown.map((s) => `
-        <div class="sess-line ${s.done ? 'is-done' : ''}">${doneBox(s)}<span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(displayType(s.type) || 'Workout')}</span>
+        <div class="sess-line ${s.done ? 'is-done' : ''}">${doneBox(s)}<span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(shortType(s.type) || 'Workout')}</span>
         <span class="muted small">${s.done ? '<b class="done-note">Workout completed</b>' : [s.exercises.length ? `${s.exercises.length} ex${s.exercises.some(hasData) ? '' : ' · planned'}` : '', s.miles ? `${esc(s.miles)} mi` : '', s.source === 'sheet' ? 'sheet' : ''].filter(Boolean).join(' · ')}</span></div>`).join('') : '<span class="muted small">Nothing planned</span>'}
       </div>${workoutButton(d, shown)}</a>`;
   }
