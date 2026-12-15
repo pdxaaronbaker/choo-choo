@@ -1,9 +1,10 @@
 import {
-  todayISO, displayType, normType, isLiftType, isFootType, sessionKey, cloneStructure,
+  todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
+  isPortable, locKey, DEFAULT_LOCATION, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js?v=4';
-import { auth } from './google.js?v=4';
-import { Store } from './store.js?v=4';
+} from './core.js?v=7';
+import { auth } from './google.js?v=7';
+import { Store } from './store.js?v=7';
 
 // ---------- setup ----------
 
@@ -19,7 +20,11 @@ const $status = document.getElementById('status');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const QUICK_TYPES = ['Push', 'Pull', 'Legs', 'Surf', 'Run', 'Rest'];
+const COMMON_EQUIPMENT = ['Barbell', 'DB', 'Bodyweight', 'Cable', 'Machine', 'Smith machine', 'Kettlebell', 'Bands'];
+
+// Lifting sessions have a gym. Missing means your home gym.
+const sessionLoc = (s) => (s.location || '').trim() || DEFAULT_LOCATION;
+const isHome = (loc) => locKey(loc) === locKey(DEFAULT_LOCATION);
 
 const toDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, 12); };
 const addDays = (iso, n) => { const d = toDate(iso); d.setDate(d.getDate() + n); return todayISO(d); };
@@ -51,6 +56,9 @@ const go = (h) => { location.hash = h; };
 window.addEventListener('hashchange', () => { draft = null; dayEdit = null; render(); window.scrollTo(0, 0); });
 store.on(() => { renderStatus(); if (route().name !== 's' && !dayEdit) render(); });
 window.addEventListener('online', () => store.sync());
+document.addEventListener('change', (ev) => {
+  if (ev.target.matches('[data-older]') && ev.target.value && onTypePick) onTypePick(ev.target.value);
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) store.sync(); });
 
 // ---------- status pill ----------
@@ -102,7 +110,7 @@ function renderRoute() {
     case 'month': return renderMonth(r.args[0]);
     case 'day': return renderDay(r.args[0]);
     case 's': return renderSession(r.args[0], r.args[1]);
-    case 'new': return renderNew(r.args[0], r.args[1], r.args[2]);
+    case 'new': return renderNew(r.args[0], r.args[1], r.args[2], r.args[3]);
     case 'ex': return renderExercise(r.args[0], r.args[1]);
     case 'settings': return renderSettings();
     default: return renderWeek(r.args[0]);
@@ -130,8 +138,7 @@ function renderWeek(anchor) {
       <div class="bar-title">${nice(start, false)} – ${nice(addDays(start, 6), false)}</div>
       <button class="btn ghost" data-go="#/week/${addDays(start, 7)}">›</button>
     </div>
-    <div class="row-actions"><button class="btn small" data-go="#/week/${today}">This week</button><button class="btn small" data-go="#/month/${start.slice(0, 7)}">Month</button></div>
-    ${weekMilesCard(start)}
+    <div class="row-actions"><button class="btn small" data-go="#/week/${today}">This week</button><button class="btn small" data-go="#/month/${start.slice(0, 7)}">Month</button>${weekMilesPill(start)}</div>
     <div class="week">`;
   for (let i = 0; i < 7; i++) {
     const d = addDays(start, i);
@@ -169,14 +176,14 @@ function renderMonth(ym) {
     const shown = store.shownOn(d);
     html += `<a class="mc ${d.slice(0, 7) !== ym ? 'out' : ''} ${d === today ? 'today' : ''}" href="#/day/${d}">
       <span class="mn">${toDate(d).getDate()}</span>
-      ${shown.map((s) => `<span class="mt ${typeClass(s.type)}">${esc((displayType(s.type) || 'W').slice(0, 4))}</span>`).join('')}
+      ${shown.map((s) => `<span class="mt ${typeClass(s.type)}">${esc((shortType(s.type) || 'W').slice(0, 5))}</span>`).join('')}
     </a>`;
   }
   html += '</div>';
   $app.innerHTML = html;
 }
 
-function weekMilesCard(start) {
+function weekMilesPill(start) {
   let total = 0;
   const parts = [];
   for (let i = 0; i < 7; i++) {
@@ -186,8 +193,20 @@ function weekMilesCard(start) {
       if (!isNaN(m) && m > 0) { total += m; parts.push(`${DOW[toDate(d).getDay()]} ${fmtNum(m)}`); }
     }
   }
-  return `<div class="card miles-card"><div><span class="lbl">Weekly mileage</span><b class="miles-total">${fmtNum(total)} mi</b></div>
-    <div class="small muted">${parts.join(' · ') || 'No miles logged yet'}</div></div>`;
+  return `<span class="miles-pill" title="${esc(parts.join(' · ') || 'No miles this week')}">${fmtNum(total)} mi</span>`;
+}
+
+// Shared type picker: core types by recent use, older ones in a dropdown,
+// plus a custom box that can add the "Strength:" prefix.
+let onTypePick = null;
+function typePicker(selected) {
+  const { core, older } = orderedTypes(store.history, todayISO());
+  const sel = normType(selected);
+  const chips = core.map((t) => `<button class="chip ${typeClass(t)} ${sel && normType(t) === sel ? 'sel' : ''}" data-pick="${esc(t)}">${esc(t)}</button>`);
+  if (selected && !core.some((t) => normType(t) === sel)) chips.unshift(`<button class="chip ${typeClass(selected)} sel" data-pick="${esc(displayType(selected))}">${esc(displayType(selected))}</button>`);
+  return `<div class="chips">${chips.join('')}</div>
+    ${older.length ? `<select class="older" data-older><option value="">Older types…</option>${older.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select>` : ''}
+    <div class="inline"><input id="typeOther" placeholder="Other type, e.g. Arms"><button class="btn small" data-pickcustom="strength">As strength</button><button class="btn small" data-pickcustom="plain">Use</button></div>`;
 }
 
 let dayEdit = null; // { key, what: 'type' | 'miles' }
@@ -197,11 +216,12 @@ function sessionBlock(s) {
   const key = sessionKey(s.date, s.slot);
   const editing = dayEdit && dayEdit.key === key ? dayEdit.what : null;
   const showMiles = isFootType(s.type) || s.miles;
-  const types = [...new Set([...QUICK_TYPES, 'Walk', 'Hike', ...store.history.types().filter((t) => t && t.length < 18)])];
+  if (editing === 'type') onTypePick = (t) => patchSession(key, { type: t });
   return `<div class="card">
     <div class="card-head">
       <span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(displayType(s.type) || 'Workout')}</span>
       ${s.miles ? `<span class="small"><b>${esc(s.miles)}</b> mi</span>` : ''}
+      ${isLiftType(s.type) && !isHome(sessionLoc(s)) ? `<span class="small loc">@ ${esc(sessionLoc(s))}</span>` : ''}
       <span class="muted small src">${editable ? 'App' : 'Training Plan'}</span>
     </div>
     ${s.exercises.map((e) => `<div class="ex-mini">
@@ -210,8 +230,7 @@ function sessionBlock(s) {
     ${s.notes ? `<p class="small muted">${esc(s.notes)}</p>` : ''}
     ${editing === 'type' ? `<div class="edit-panel">
       <span class="lbl">Change workout type</span>
-      <div class="chips">${types.map((t) => `<button class="chip ${typeClass(t)} ${normType(t) === normType(s.type) ? 'sel' : ''}" data-settype="${key}" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-      <div class="inline"><input id="typeOther" placeholder="Other type"><button class="btn" data-settype="${key}" data-other="1">Use</button></div>
+      ${typePicker(s.type)}
       <button class="btn small" data-dayedit="">Cancel</button>
     </div>` : ''}
     ${editing === 'miles' ? `<div class="edit-panel">
@@ -269,53 +288,62 @@ function repeatSession(key) {
   if (!target || !/^\d{4}-\d{2}-\d{2}$/.test(target)) return;
   const slotTo = (prompt('AM or PM?', slot) || slot).toUpperCase() === 'PM' ? 'PM' : 'AM';
   if (store.get(sessionKey(target, slotTo)) && !confirm(`Replace the ${slotTo} session on ${nice(target)}?`)) return;
-  store.upsert(cloneStructure(src, target, slotTo));
+  store.upsert(cloneStructure(src, target, slotTo, undefined, isLiftType(src.type) ? DEFAULT_LOCATION : ''));
   go(`#/s/${target}/${slotTo}`);
 }
 
 // New session: pick slot and type, then copy the last workout of that type.
-function renderNew(date, slot = 'AM', type = '') {
+function renderNew(date, slot = 'AM', type = '', locParam = '') {
   date = date || todayISO();
-  const types = [...new Set([...QUICK_TYPES, ...store.history.types().filter((t) => t && t.length < 18)])];
-  const chosen = displayType(type);
+  const chosen = type ? displayType(type) : '';
+  const lift = chosen && isLiftType(chosen);
+  const loc = locParam || DEFAULT_LOCATION;
   const lastSame = chosen ? store.history.lastOfType(chosen, date) : null;
   const others = [];
-  if (chosen && isLiftType(chosen)) {
+  if (lift && lastSame) {
     for (const s of store.history.sessions) {
       if (s.date >= date || normType(s.type) !== normType(chosen) || !s.exercises.some(hasData) || s === lastSame) continue;
       others.push(s);
-      if (others.length >= 5) break;
+      if (others.length >= 6) break;
     }
   }
+  const link = (t, sl = slot) => `#/new/${date}/${sl}/${encodeURIComponent(t)}`;
+  onTypePick = (t) => go(link(t));
+  const exNames = (s) => s.exercises.map((e) => esc(cleanName(e.name).replace(/^[A-Za-z]\d+\.\s*/, ''))).slice(0, 4).join(', ') + (s.exercises.length > 4 ? '…' : '');
+  const diffLine = (s) => {
+    const diff = sessionDiff(s, lastSame);
+    if (!diff.length) return 'Same exercises and machines';
+    return diff.slice(0, 4).map(esc).join(' · ') + (diff.length > 4 ? ` · +${diff.length - 4} more` : '');
+  };
   $app.innerHTML = `
     <div class="bar"><button class="btn ghost" data-go="#/day/${date}">‹</button><div class="bar-title">New · ${nice(date)}</div><span></span></div>
     <div class="card">
       <label class="lbl">Session</label>
-      <div class="seg">${['AM', 'PM'].map((s) => `<button class="${s === slot ? 'on' : ''}" data-go="#/new/${date}/${s}/${encodeURIComponent(chosen)}">${s}</button>`).join('')}</div>
+      <div class="seg">${['AM', 'PM'].map((s) => `<button class="${s === slot ? 'on' : ''}" data-go="${link(chosen, s)}">${s}</button>`).join('')}</div>
       <label class="lbl">Workout type</label>
-      <div class="chips">${types.map((t) => `<button class="chip ${typeClass(t)} ${normType(t) === normType(chosen) ? 'sel' : ''}" data-go="#/new/${date}/${slot}/${encodeURIComponent(t)}">${esc(t)}</button>`).join('')}</div>
-      <div class="inline"><input id="customType" placeholder="Other type" value="${types.some((t) => normType(t) === normType(chosen)) ? '' : esc(chosen)}"><button class="btn" id="customGo">Use</button></div>
+      ${typePicker(chosen)}
+      ${lift ? `<label class="lbl">Location</label>
+        <input id="newLoc" list="dl-loc" value="${esc(loc)}">
+        <datalist id="dl-loc">${[...store.history.locations(), 'Hotel'].map((l) => `<option value="${esc(l)}">`).join('')}</datalist>` : ''}
     </div>
     ${chosen ? `<div class="card">
-      ${lastSame ? `<button class="btn primary big" data-copy="${lastSame.date}|${lastSame.slot}">Copy last ${esc(chosen)} · ${nice(lastSame.date)}<br><span class="small">${lastSame.exercises.map((e) => esc(e.name)).slice(0, 4).join(', ')}${lastSame.exercises.length > 4 ? '…' : ''}</span></button>` : ''}
-      ${others.length ? `<label class="lbl">Or an older ${esc(chosen)} day</label>${others.map((s) => `<button class="btn block" data-copy="${s.date}|${s.slot}">${nice(s.date)} · ${s.exercises.length} exercises · ${esc(s.exercises[0]?.variation || '')}</button>`).join('')}` : ''}
-      <button class="btn block" id="startEmpty">${isLiftType(chosen) ? 'Start empty' : 'Save'}</button>
+      ${lastSame ? `<button class="btn primary big" data-copy="${lastSame.date}|${lastSame.slot}">Copy last ${esc(shortType(chosen))} · ${nice(lastSame.date)}${isHome(sessionLoc(lastSame)) ? '' : ` @ ${esc(sessionLoc(lastSame))}`}<br><span class="small">${exNames(lastSame)}</span></button>` : ''}
+      ${others.length ? `<label class="lbl">Or an older ${esc(shortType(chosen))} day. Shows what was different from ${niceShort(lastSame.date)}.</label>
+        ${others.map((s) => `<button class="btn block older-day" data-copy="${s.date}|${s.slot}"><b>${nice(s.date)}</b><span class="small diff">${diffLine(s)}</span></button>`).join('')}` : ''}
+      <button class="btn block" id="startEmpty">${lift ? 'Start empty' : 'Save'}</button>
     </div>` : ''}`;
-  document.getElementById('customGo').onclick = () => {
-    const v = document.getElementById('customType').value.trim();
-    if (v) go(`#/new/${date}/${slot}/${encodeURIComponent(v)}`);
-  };
+  const locNow = () => { const el = document.getElementById('newLoc'); return lift ? ((el && el.value.trim()) || DEFAULT_LOCATION) : ''; };
   const startEmpty = document.getElementById('startEmpty');
   if (startEmpty) startEmpty.onclick = () => {
     if (store.get(sessionKey(date, slot)) && !confirm(`Replace the existing ${slot} session?`)) return;
-    store.upsert({ date, slot, type: chosen, miles: '', notes: '', exercises: [] });
+    store.upsert({ date, slot, type: chosen, location: locNow(), miles: '', notes: '', exercises: [] });
     go(`#/s/${date}/${slot}`);
   };
   $app.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => {
     const [d, sl] = b.dataset.copy.split('|');
     const src = store.history.sessions.find((s) => s.date === d && s.slot === sl && s.exercises.length);
     if (store.get(sessionKey(date, slot)) && !confirm(`Replace the existing ${slot} session?`)) return;
-    store.upsert(cloneStructure(src, date, slot, chosen));
+    store.upsert(cloneStructure(src, date, slot, chosen, locNow()));
     go(`#/s/${date}/${slot}`);
   });
 }
@@ -343,6 +371,10 @@ function renderSession(date, slot) {
       <button class="${mode === 'plan' ? 'on' : ''}" data-mode="plan">Plan</button>
       <button class="${mode === 'log' ? 'on' : ''}" data-mode="log">Workout</button>
     </div>` : ''}
+    ${isLiftType(draft.type) ? `<div class="inline loc-row"><label class="lbl">Location</label>
+      <input id="sLoc" list="dl-loc" value="${esc(sessionLoc(draft))}">
+      <datalist id="dl-loc">${[...store.history.locations(), 'Hotel'].map((l) => `<option value="${esc(l)}">`).join('')}</datalist></div>
+      ${isHome(sessionLoc(draft)) ? '' : '<p class="small muted">Away from your home gym: machines and cables only compare against past sessions here. Barbell, dumbbell and bodyweight compare everywhere.</p>'}` : ''}
     <div id="exlist">${draft.exercises.map((e, i) => exerciseCard(e, i)).join('')}</div>
     ${lift ? '<button class="btn block" id="addEx">+ Add exercise</button>' : ''}
     <div class="card">
@@ -356,15 +388,24 @@ function renderSession(date, slot) {
   bindSession();
 }
 
+function curLoc() {
+  return isLiftType(draft.type) ? sessionLoc(draft) : undefined;
+}
+
 function prevFor(e) {
-  const same = e.name ? store.history.last(e.name, e.variation, draft.date) : null;
+  const same = e.name ? store.history.last(e.name, e.variation, draft.date, curLoc()) : null;
   const any = e.name ? store.history.lastAny(e.name, draft.date) : null;
-  return { same, any, ref: same || any };
+  // Set-by-set arrows only compare against a fair reference: the same setup,
+  // or a different variation at this same gym. A machine at another gym is
+  // shown in the "last" line for context but never drives the arrows.
+  const loc = curLoc();
+  const fair = any && (loc === undefined || isPortable(any.ex.variation) || locKey(sessionLoc(any.session)) === locKey(loc));
+  return { same, any, ref: same || (fair ? any : null) };
 }
 
 function exerciseCard(e, i) {
   const { same, any, ref } = prevFor(e);
-  const varOpts = store.history.variationNames(e.name);
+  const varOpts = variationOptions(e);
   const head = `<div class="ex-head">
       <span class="ex-num">${i + 1}</span>
       ${mode === 'plan'
@@ -419,15 +460,30 @@ function exerciseCard(e, i) {
   </div>`;
 }
 
+// Variation suggestions: at home, everything you've used. Away, what you've
+// used at this location plus gym-agnostic equipment.
+function variationOptions(e) {
+  const loc = curLoc();
+  if (loc === undefined || isHome(loc)) return store.history.variationNames(e.name);
+  const here = store.history.variations(e.name, draft.date).filter((v) => v.portable || locKey(v.location) === locKey(loc)).map((v) => v.variation).filter(Boolean);
+  return [...new Set([...here, ...COMMON_EQUIPMENT])];
+}
+
+const atTag = (session) => {
+  const l = sessionLoc(session);
+  return curLoc() !== undefined && locKey(l) !== locKey(curLoc()) ? ` @ ${esc(l)}` : '';
+};
+
 function lastLine(same, any, e) {
   if (!e.name) return '';
   const bits = [];
-  if (same) bits.push(`<div><span class="tag">Last · this variation</span> ${niceShort(same.session.date)}: ${esc(setsLine(same.ex))}</div>`);
-  else if (e.variation) bits.push(`<div class="muted">No history on <b>${esc(e.variation)}</b> yet.</div>`);
+  const loc = curLoc();
+  if (same) bits.push(`<div><span class="tag">Last · this variation${atTag(same.session)}</span> ${niceShort(same.session.date)}: ${esc(setsLine(same.ex))}</div>`);
+  else if (e.variation) bits.push(`<div class="muted">No history on <b>${esc(e.variation)}</b>${loc !== undefined && !isPortable(e.variation) ? ` at ${esc(loc)}` : ''} yet.</div>`);
   if (any && (!same || any.session.date !== same.session.date || varKey(any.ex.variation) !== varKey(same.ex.variation))) {
-    bits.push(`<div><span class="tag alt">Last · ${esc(any.ex.variation || 'no variation')}</span> ${niceShort(any.session.date)}: ${esc(setsLine(any.ex))}</div>`);
+    bits.push(`<div><span class="tag alt">Last · ${esc(any.ex.variation || 'no variation')}${atTag(any.session)}</span> ${niceShort(any.session.date)}: ${esc(setsLine(any.ex))}</div>`);
   }
-  const best = store.history.best(e.name, e.variation);
+  const best = store.history.best(e.name, e.variation, loc);
   if (best && same) bits.push(`<div class="muted small">Best on this variation: ${fmtNum(best.top.w)}×${fmtNum(best.top.r)} (${niceShort(best.date)})</div>`);
   if (!same && !any) bits.push('<div class="muted">First time logging this one.</div>');
   return bits.join('');
@@ -436,7 +492,10 @@ function lastLine(same, any, e) {
 // Other machines you've used for this exercise, so a swap shows its last numbers.
 function variationChips(e) {
   if (!e.name) return '';
-  const vars = store.history.variations(e.name, draft.date).filter((v) => varKey(v.variation) !== varKey(e.variation));
+  const loc = curLoc();
+  const vars = store.history.variations(e.name, draft.date)
+    .filter((v) => varKey(v.variation) !== varKey(e.variation))
+    .filter((v) => loc === undefined || v.portable || locKey(v.location) === locKey(loc));
   if (!vars.length) return '';
   return `<details class="vars"><summary>Swap machine (${vars.length} other${vars.length > 1 ? 's' : ''})</summary>
     ${vars.slice(0, 8).map((v) => `<button class="var-opt" data-act="swap" data-v="${esc(v.variation)}">
@@ -558,6 +617,12 @@ function bindSession() {
     el.addEventListener('input', () => { draft[f] = clean ? clean(el.value) : el.value; saveDraft(); });
   };
   bindField('sType', 'type', (v) => v.trim());
+  const sLoc = document.getElementById('sLoc');
+  if (sLoc) sLoc.addEventListener('change', () => {
+    draft.location = sLoc.value.trim() || DEFAULT_LOCATION;
+    saveDraft(true);
+    renderSession(draft.date, draft.slot); // last-time numbers depend on location
+  });
   bindField('sMiles', 'miles', (v) => v.trim());
   bindField('sNotes', 'notes');
 
@@ -643,10 +708,13 @@ document.addEventListener('click', (ev) => {
     renderDay(route().args[0]);
     return;
   }
-  const stp = ev.target.closest('[data-settype]');
-  if (stp) {
-    const t = stp.dataset.other ? (document.getElementById('typeOther').value || '').trim() : stp.dataset.v;
-    if (t) patchSession(stp.dataset.settype, { type: displayType(t) });
+  const pk = ev.target.closest('[data-pick]');
+  if (pk && onTypePick) { ev.preventDefault(); onTypePick(pk.dataset.pick); return; }
+  const pc = ev.target.closest('[data-pickcustom]');
+  if (pc && onTypePick) {
+    const raw = (document.getElementById('typeOther').value || '').trim().replace(/^strength\s*[:\-]\s*/i, '');
+    if (!raw) return;
+    onTypePick(pc.dataset.pickcustom === 'strength' ? `Strength: ${raw.replace(/\b\w/g, (c) => c.toUpperCase())}` : raw);
     return;
   }
   const sm = ev.target.closest('[data-setmiles]');

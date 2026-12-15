@@ -156,6 +156,10 @@ main { padding: 12px 12px calc(80px + var(--safe-bot)); max-width: 640px; margin
 .hist-row .ind { margin-left: 4px; }
 
 .edit-panel { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
-.miles-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.miles-card .lbl { margin: 0; }
-.miles-total { font-size: 22px; }
+.miles-pill { margin-left: auto; align-self: center; font-size: 13px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
+select.older { width: 100%; background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 16px; margin: 4px 0; }
+.btn.older-day { display: flex; flex-direction: column; gap: 2px; }
+.older-day .diff { color: var(--muted); font-weight: 500; }
+.loc { color: var(--lift); }
+.loc-row { margin: 4px 0 8px; }
+.loc-row .lbl { min-width: 64px; }

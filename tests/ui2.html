@@ -16,14 +16,14 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'
   f.src = '../index.html?demo=1#/week/' + iso(runDay); await wait(1500);
   const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
   try {
-    log('weekly mileage card: ' + q('.miles-card').textContent.trim().replace(/\s+/g, ' '));
+    log('weekly mileage pill: ' + q('.miles-pill').textContent + ' (' + q('.miles-pill').title + ')');
     if (stop <= 1) return;
     W.location.hash = '#/day/' + iso(surfDay); await wait(300);
     log('surf day buttons: ' + qa('.card .row-actions .btn').map(b => b.textContent.trim()).join(' | '));
     qa('[data-dayedit]').find(b => b.textContent.includes('Change type')).click(); await wait(200);
-    log('type chips: ' + qa('[data-settype][data-v]').map(b => b.dataset.v).join(', '));
+    log('type chips: ' + qa('[data-pick]').map(b => b.dataset.pick).join(', ') + ' | older: ' + qa('[data-older] option').length);
     if (stop <= 2) return;
-    qa('[data-settype][data-v]').find(b => b.dataset.v === 'Run').click(); await wait(200);
+    qa('[data-pick]').find(b => b.dataset.pick === 'Run').click(); await wait(200);
     log('after change: ' + q('.card-head').textContent.trim().replace(/\s+/g, ' ') + ' | buttons: ' + qa('.card .row-actions .btn').map(b => b.textContent.trim()).join(' | '));
     qa('[data-dayedit]').find(b => b.textContent.includes('miles')).click(); await wait(200);
     const mi = q('#milesIn'); mi.value = '4.5';
@@ -31,7 +31,7 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'
     q('[data-setmiles]').click(); await wait(200);
     log('after miles: ' + q('.card-head').textContent.trim().replace(/\s+/g, ' '));
     W.location.hash = '#/week/' + iso(runDay); await wait(300);
-    log('weekly mileage now: ' + q('.miles-card').textContent.trim().replace(/\s+/g, ' '));
+    log('weekly mileage now: ' + q('.miles-pill').textContent + ' (' + q('.miles-pill').title + ')');
     await wait(3500);
     const sheet = JSON.parse(W.localStorage.getItem('cc.demoSheet') || '[]');
     log('test tab rows: ' + JSON.stringify(sheet.map(r => r.slice(0, 4))));

@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8"><title>ui test 3</title>
+<style>body{margin:0}iframe{width:390px;height:1500px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// New-session picker, older-day diffs, location rules (demo mode).
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const stop = parseInt(new URLSearchParams(location.search).get('stop') || '99', 10);
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+(async () => {
+  localStorage.clear();
+  const today = iso(new Date());
+  f.src = `../index.html?demo=1#/new/${today}/PM/`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  try {
+    log('core chips: ' + qa('[data-pick]').map(b => b.dataset.pick).join(', '));
+    qa('[data-pick]').find(b => b.dataset.pick === 'Strength: Push').click(); await wait(300);
+    log('copy button: ' + q('[data-copy]').textContent.trim().replace(/\s+/g, ' '));
+    log('older days: ' + qa('.older-day').slice(0, 2).map(b => b.textContent.trim().replace(/\s+/g, ' ')).join(' || '));
+    log('location default: ' + q('#newLoc').value);
+    if (stop <= 1) return;
+    q('#newLoc').value = 'Hotel';
+    q('[data-copy]').click(); await wait(400);
+    log('session location: ' + q('#sLoc').value + ' | away note: ' + !!D().body.textContent.includes('Away from your home gym'));
+    const cards = qa('.ex');
+    const txt = (i) => cards[i].querySelector('.last').textContent.trim().replace(/\s+/g, ' ');
+    log('card 1 (Incline DB, portable): ' + txt(0));
+    log('card 5 (Arsenal plate machine): ' + txt(4));
+    const opts = [...cards[4].querySelectorAll('datalist option')].map(o => o.value);
+    log('machine options at hotel: ' + opts.join(', '));
+    if (stop <= 2) return;
+    const s = q('#sLoc'); s.value = 'Compound Solana Beach'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(300);
+    log('back home, card 5: ' + qa('.ex')[4].querySelector('.last').textContent.trim().replace(/\s+/g, ' '));
+    await wait(3500);
+    const sheet = JSON.parse(W.localStorage.getItem('cc.demoSheet') || '[]');
+    log('row width ' + sheet[0].length + ', location col: ' + sheet[0][12] + ' / ' + sheet[1][12]);
+    W.location.hash = '#/month'; await wait(300);
+    log('month labels: ' + [...new Set(qa('.mt').map(x => x.textContent))].join(', '));
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>

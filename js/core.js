@@ -12,7 +12,7 @@ const MONTHS = {
 const NON_LIFT = ['surf', 'run', 'rest', 'walk', 'sauna', 'hike', 'swim', 'yoga', 'bike', 'golf', 'off', 'travel'];
 
 export const SET_COLS = 5; // Training Plan has Set 1..Set 5 (columns G..K)
-export const APP_HEADER = ['Date', 'Session', 'Workout Type', 'Miles', 'Order', 'Exercise', 'Variation', 'Set', 'Weight', 'Reps', 'Notes', 'Updated'];
+export const APP_HEADER = ['Date', 'Session', 'Workout Type', 'Miles', 'Order', 'Exercise', 'Variation', 'Set', 'Weight', 'Reps', 'Notes', 'Updated', 'Location'];
 
 const pad = (n) => String(n).padStart(2, '0');
 const cell = (row, i) => (row && row[i] != null ? String(row[i]).trim() : '');
@@ -29,17 +29,54 @@ export function parseDateLabel(s) {
   return `${m[3]}-${pad(mo)}-${pad(+m[2])}`;
 }
 
+// "Strength: Push", "push day" and "Push" all reduce to "push".
 export function normType(t) {
   let s = (t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  s = s.replace(/^strength\s*[:\-]\s*/, '').replace(/[?!.]+$/, '').trim();
   s = s.replace(/\s*day$/, '').trim();
   if (s === 'leg') s = 'legs';
+  if (s === 'surfing') s = 'surf';
+  if (s === 'running') s = 'run';
   return s;
 }
+
+const LIFT_WORDS = /\b(push|pull|legs?|arms|upper|lower|full body|chest|back|shoulders|glutes|lift|lifting|weights|strength|bis|tris)\b/;
+
+// Lifting sessions: anything labeled "Strength: ..." or using a lifting word.
+export function isLiftType(t) {
+  const raw = (t || '').trim().toLowerCase();
+  if (/^strength\b/.test(raw)) return true;
+  const n = normType(t);
+  return !!n && !NON_LIFT.includes(n) && LIFT_WORDS.test(n);
+}
+
+const title = (n) => n.replace(/\b\w/g, (c) => c.toUpperCase());
 
 export function displayType(t) {
   const n = normType(t);
   if (!n) return '';
-  return n.replace(/\b\w/g, (c) => c.toUpperCase());
+  if (n === 'strength') return 'Strength';
+  return isLiftType(t) ? `Strength: ${title(n)}` : title(n);
+}
+
+// Short label for tight spaces (month grid): "Strength: Push" -> "Push".
+export function shortType(t) {
+  return title(normType(t));
+}
+
+export const DEFAULT_LOCATION = 'Compound Solana Beach';
+
+// Barbell, dumbbell, bodyweight and kettlebell work is the same at any gym.
+// Machines and cables differ, so those only compare at the same location.
+export function isPortable(variation) {
+  const v = (variation || '').trim().toLowerCase();
+  if (!v) return true;
+  return /\b(barbell|bb|db|dbs|dumbbells?|bw|bodyweight|body weight|kb|kettlebells?|ez ?bar|bands?|trap bar|pull ?up bar|dip bar|rings|plate)\b/.test(v)
+    && !/\b(machine|smith|cable|hammer|plate loaded|pec deck|panatta|arsenal|life fitness|startrac|freemotion|gym 80|mega mass|rogue)\b/.test(v);
+}
+
+export function locKey(loc) {
+  return (loc || DEFAULT_LOCATION).trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 // Walking, running and hiking: the activities that log miles.
@@ -47,10 +84,6 @@ export function isFootType(t) {
   return /\b(run|running|jog|walk|hike|hiking|trail)\b/.test(normType(t));
 }
 
-export function isLiftType(t) {
-  const n = normType(t);
-  return !!n && !NON_LIFT.includes(n);
-}
 
 // "A1. Seated low-row" and "seated low-row " match each other.
 export function exKey(name) {
@@ -156,7 +189,7 @@ export function parseAppRows(rows) {
     const key = sessionKey(date, slot);
     let s = map.get(key);
     if (!s) {
-      s = { id: `app:${date}:${slot}`, source: 'app', date, slot, type: '', miles: '', notes: '', exercises: [] };
+      s = { id: `app:${date}:${slot}`, source: 'app', date, slot, type: '', miles: '', notes: '', location: '', exercises: [] };
       map.set(key, s);
     }
     const order = parseInt(cell(r, 4), 10);
@@ -165,9 +198,11 @@ export function parseAppRows(rows) {
       s.type = cell(r, 2);
       s.miles = cell(r, 3);
       s.notes = cell(r, 10);
+      s.location = cell(r, 12);
       continue;
     }
     if (!s.type) s.type = cell(r, 2);
+    if (!s.location) s.location = cell(r, 12);
     let ex = s.exercises[order - 1];
     if (!ex) ex = s.exercises[order - 1] = { name, variation: cell(r, 6), notes: '', sets: [] };
     const setNo = parseInt(cell(r, 7), 10);
@@ -189,14 +224,15 @@ const toCell = (v) => {
 
 export function sessionToRows(s, stamp = new Date().toISOString()) {
   const base = [s.date, s.slot, s.type || ''];
-  const rows = [[...base, toCell(s.miles), '', '', '', '', '', '', s.notes || '', stamp]];
+  const loc = isLiftType(s.type) ? (s.location || DEFAULT_LOCATION) : (s.location || '');
+  const rows = [[...base, toCell(s.miles), '', '', '', '', '', '', s.notes || '', stamp, loc]];
   s.exercises.forEach((e, i) => {
     const sets = e.sets.length ? e.sets : [null];
     sets.forEach((st, j) => {
       rows.push([
         ...base, '', i + 1, cleanName(e.name), cleanName(e.variation),
         st ? j + 1 : '', st ? toCell(st.w) : '', st ? toCell(st.r) : '',
-        j === 0 ? e.notes || '' : '', stamp,
+        j === 0 ? e.notes || '' : '', stamp, loc,
       ]);
     });
   });
@@ -316,9 +352,22 @@ export class History {
     }
   }
 
-  last(name, variation, before) {
+  // Sessions without a location (all of Training Plan) count as the home gym.
+  static loc(session) {
+    return locKey(session.location);
+  }
+
+  // Same exercise + variation. Machines must also match the location;
+  // barbell, dumbbell and bodyweight match at any gym.
+  last(name, variation, before, location) {
     const v = varKey(variation);
-    for (const it of this.entries(name, before)) if (varKey(it.ex.variation) === v) return it;
+    const portable = isPortable(variation);
+    const l = locKey(location);
+    for (const it of this.entries(name, before)) {
+      if (varKey(it.ex.variation) !== v) continue;
+      if (!portable && location !== undefined && History.loc(it.session) !== l) continue;
+      return it;
+    }
     return null;
   }
 
@@ -327,22 +376,32 @@ export class History {
     return null;
   }
 
-  // Every variation you've used for an exercise, most recent first.
+  // Every variation you've used for an exercise (per location for machines), most recent first.
   variations(name, before) {
     const seen = new Map();
     for (const it of this.entries(name, before)) {
-      const v = varKey(it.ex.variation);
-      if (!seen.has(v)) seen.set(v, { variation: cleanName(it.ex.variation), date: it.session.date, top: topSet(it.ex), ex: it.ex, count: 0 });
-      seen.get(v).count++;
+      const portable = isPortable(it.ex.variation);
+      const loc = History.loc(it.session);
+      const k = varKey(it.ex.variation) + '|' + (portable ? '*' : loc);
+      if (!seen.has(k)) seen.set(k, { variation: cleanName(it.ex.variation), location: it.session.location || DEFAULT_LOCATION, portable, date: it.session.date, top: topSet(it.ex), ex: it.ex, count: 0 });
+      seen.get(k).count++;
     }
     return [...seen.values()];
   }
 
-  best(name, variation) {
+  locations() {
+    const m = new Map([[locKey(DEFAULT_LOCATION), DEFAULT_LOCATION]]);
+    for (const s of this.sessions) if (s.location && !m.has(locKey(s.location))) m.set(locKey(s.location), s.location.trim());
+    return [...m.values()];
+  }
+
+  best(name, variation, location) {
     const v = variation == null ? null : varKey(variation);
+    const checkLoc = location !== undefined && !isPortable(variation);
     let best = null;
     for (const it of this.entries(name)) {
       if (v !== null && varKey(it.ex.variation) !== v) continue;
+      if (checkLoc && History.loc(it.session) !== locKey(location)) continue;
       const t = topSet(it.ex);
       if (t && !isNaN(t.w) && (!best || t.w > best.top.w || (t.w === best.top.w && t.r > best.top.r))) best = { top: t, date: it.session.date };
     }
@@ -379,24 +438,34 @@ export class History {
     return [...m.values()];
   }
 
-  types() {
+  // { norm: { label, count, last } } across all history, newest label wins.
+  typeStats(since) {
     const m = new Map();
     for (const s of this.sessions) {
       const n = normType(s.type);
-      if (n && !m.has(n)) m.set(n, displayType(n));
+      if (!n) continue;
+      if (!m.has(n)) m.set(n, { norm: n, label: displayType(s.type), count: 0, recent: 0, last: s.date });
+      const t = m.get(n);
+      t.count++;
+      if (!since || s.date >= since) t.recent++;
     }
-    return [...m.values()];
+    return m;
+  }
+
+  types() {
+    return [...this.typeStats().values()].map((t) => t.label);
   }
 }
 
 // Copy a session's structure (exercises, variations, set count) with empty values.
-export function cloneStructure(src, date, slot, type) {
+export function cloneStructure(src, date, slot, type, location) {
   return {
     id: `app:${date}:${slot}`,
     source: 'app',
     date,
     slot,
     type: type || src.type,
+    location: location || '',
     miles: '',
     notes: '',
     exercises: src.exercises
@@ -408,4 +477,46 @@ export function cloneStructure(src, date, slot, type) {
         sets: Array.from({ length: Math.max(e.sets.length, 1) }, () => ({ w: '', r: '' })),
       })),
   };
+}
+
+// ---------- type picker ordering ----------
+
+export const CORE_TYPES = ['Strength: Push', 'Strength: Pull', 'Strength: Legs', 'Strength: Full Body', 'Surf', 'Run', 'Rest', 'Golf', 'Yoga', 'Walk', 'Hike'];
+
+// Core types ordered by use in the last 90 days, then by most recent use.
+// Everything else in your history goes to "older", newest first.
+export function orderedTypes(history, today) {
+  const d = new Date(today + 'T12:00:00');
+  d.setDate(d.getDate() - 90);
+  const since = d.toISOString().slice(0, 10);
+  const stats = history.typeStats(since);
+  const coreNorms = new Set(CORE_TYPES.map(normType));
+  const core = CORE_TYPES.map((label, i) => {
+    const st = stats.get(normType(label));
+    return { label, recent: st ? st.recent : 0, last: st ? st.last : '', i };
+  }).sort((a, b) => b.recent - a.recent || b.last.localeCompare(a.last) || a.i - b.i).map((x) => x.label);
+  const older = [...stats.values()]
+    .filter((t) => !coreNorms.has(t.norm) && t.label.length <= 30)
+    .sort((a, b) => b.last.localeCompare(a.last))
+    .map((t) => t.label);
+  return { core, older };
+}
+
+// What a past session did differently from a reference session, for the
+// "older days" list: swapped machines, added or dropped exercises, location.
+export function sessionDiff(s, ref) {
+  const out = [];
+  if (ref && locKey(s.location) !== locKey(ref.location)) out.push(`@ ${s.location || DEFAULT_LOCATION}`);
+  const refMap = new Map((ref ? ref.exercises : []).map((e) => [exKey(e.name), e]));
+  const seen = new Set();
+  for (const e of s.exercises) {
+    const k = exKey(e.name);
+    seen.add(k);
+    const r = refMap.get(k);
+    const short = cleanName(e.name).replace(/^[A-Za-z]\d+\.\s*/, '');
+    if (!r) out.push(`+ ${short}${e.variation ? ` (${cleanName(e.variation)})` : ''}`);
+    else if (varKey(r.variation) !== varKey(e.variation)) out.push(`${short}: ${cleanName(e.variation) || 'no variation'}`);
+  }
+  for (const [k, r] of refMap) if (!seen.has(k)) out.push(`− ${cleanName(r.name).replace(/^[A-Za-z]\d+\.\s*/, '')}`);
+  return out;
 }

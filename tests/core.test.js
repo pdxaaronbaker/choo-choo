@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel } from '../js/core.js?v=4';
+import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -27,7 +27,7 @@ const real = [
  ["","Total Mileage","0"],[]
 ];
 const rs = parseTrainingPlan(real);
-eq(rs.map(s => `${s.date} ${s.slot} ${s.type} ${s.exercises.length}`), ['2026-02-11 AM Legs 2', '2026-02-12 PM Push 3'], 'real rows: sessions and slot ownership');
+eq(rs.map(s => `${s.date} ${s.slot} ${s.type} ${s.exercises.length}`), ['2026-02-11 AM Strength: Legs 2', '2026-02-12 PM Strength: Push 3'], 'real rows: sessions and slot ownership');
 eq(rs[0].exercises[1].sets, [{ w: '143;231', r: '12;14' }], 'empty leading sets dropped');
 eq(rs[1].exercises[0].variation, 'Cable rope', 'variation trimmed');
 eq(rs[1].exercises[2].sets.length, 0, 'sauna has no sets');
@@ -37,7 +37,7 @@ eq(topSet(rs[1].exercises[1]), { w: 0, r: 70, bw: true }, 'dead hang 1:10 = 70s'
 const sessions = parseTrainingPlan(demoSourceRows());
 const lifts = sessions.filter(s => s.exercises.length);
 eq(lifts.length > 10, true, 'demo parsed lift sessions: ' + lifts.length);
-const pushB = lifts.find(s => s.type === 'Push' && s.slot === 'PM');
+const pushB = lifts.find(s => s.type === 'Strength: Push' && s.slot === 'PM');
 eq(!!pushB, true, 'PM push assigned to PM slot');
 
 const h = new History(sessions);
@@ -47,7 +47,7 @@ const lastBench = h.last('Compound Chest', 'Barbell bench', '2999-01-01');
 eq(topSet(lastBench.ex).w, 225, 'top set bench 225 (0;135;185 ramp ignored)');
 eq(h.variations('Compound Chest').map(v => v.variation).sort(), ['Barbell bench', 'Incline DB'], 'variations listed');
 eq(h.lastAny('Seated low-row').ex.name, 'A1. Seated low-row', 'superset name matches plain name');
-eq(h.lastOfType('push day', '2999-01-01').type, 'Push', 'lastOfType normalizes');
+eq(h.lastOfType('Strength: Push', '2999-01-01').type, 'Strength: Push', 'lastOfType matches old "push day" rows');
 
 eq(compareSets({ w: '80', r: '6' }, { w: '75', r: '8' }), 'up', 'heavier = up');
 eq(compareSets({ w: '75', r: '9' }, { w: '75', r: '8' }), 'up', 'more reps same weight = up');
@@ -57,7 +57,7 @@ eq(compareSets({ w: '75', r: '' }, { w: '75', r: '8' }), null, 'no reps yet = no
 eq(compareSets({ w: 'BW', r: '15' }, { w: 'BW', r: '11' }), 'up', 'bodyweight reps');
 
 // Round trip through the Claude Testing row format
-const clone = cloneStructure(pushB, '2027-01-05', 'AM', 'Push');
+const clone = cloneStructure(pushB, '2027-01-05', 'AM', 'Strength: Push', 'Hotel');
 clone.exercises[0].sets[0] = { w: '60;65', r: '12;10' };
 clone.exercises[0].sets[1] = { w: '80', r: '6' };
 clone.exercises[0].notes = 'felt good';
@@ -69,7 +69,38 @@ eq(back.length, 1, 'round trip one session');
 eq(back[0].exercises.length, clone.exercises.length, 'round trip exercise count');
 eq(back[0].exercises[0].sets.slice(0, 2), [{ w: '60;65', r: '12;10' }, { w: '80', r: '6' }], 'round trip sets');
 eq(back[0].exercises[0].notes, 'felt good', 'round trip notes');
-eq([back[0].type, back[0].miles], ['Push', '2'], 'round trip type + miles');
+eq([back[0].type, back[0].miles, back[0].location], ['Strength: Push', '2', 'Hotel'], 'round trip type + miles + location');
 eq(back[0].exercises[0].sets.length, clone.exercises[0].sets.length, 'empty planned sets survive');
+
+
+// ----- types -----
+eq(['push day', 'Push', 'Strength: Push', 'strength - push'].map(normType), ['push', 'push', 'push', 'push'], 'push spellings match');
+eq(['Push day', 'Legs', 'Arms + mobility', 'Surf?', 'surf', 'Run', 'hyrox', 'Golf'].map(displayType),
+   ['Strength: Push', 'Strength: Legs', 'Strength: Arms + Mobility', 'Surf', 'Surf', 'Run', 'Hyrox', 'Golf'], 'display types');
+eq([isLiftType('Surf?'), isLiftType('Rest'), isLiftType('Strength: Arms'), isLiftType('hyrox')], [false, false, true, false], 'lift detection');
+const now = new Date(); const todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+const ord = orderedTypes(new History(sessions), todayStr);
+eq(ord.core[0], 'Surf', 'most used type first (demo has the most surf days): ' + ord.core.join(', '));
+eq(ord.core.indexOf('Golf') > ord.core.indexOf('Strength: Legs') && ord.core.indexOf('Yoga') > ord.core.indexOf('Run'), true, 'unused core types sink to the end');
+eq(ord.older.includes('Surf') || ord.older.includes('Strength: Push'), false, 'core types not repeated in older list');
+
+// ----- location rules -----
+eq([isPortable('Incline DB'), isPortable('Barbell bench'), isPortable(''), isPortable('Hammer strength incline'), isPortable('Cable rope'), isPortable('Smith machine'), isPortable('Arsenal plate')],
+   [true, true, true, false, false, false, false], 'portable vs machine');
+const hotel = { id: 'x', source: 'app', date: '2999-01-01', slot: 'AM', type: 'Strength: Push', location: 'Hotel', exercises: [
+  { name: 'Chest flye', variation: 'Arsenal plate', sets: [{ w: '50', r: '10' }] },
+  { name: 'Compound Chest', variation: 'Incline DB', sets: [{ w: '50', r: '10' }] } ] };
+const h2 = new History([...sessions, hotel]);
+eq(h2.last('Chest flye', 'Arsenal plate', '3000-01-01', DEFAULT_LOCATION).ex.sets[0].w !== '50', true, 'home machine ignores hotel entry');
+eq(h2.last('Chest flye', 'Arsenal plate', '3000-01-01', 'Hotel').ex.sets[0].w, '50', 'hotel machine uses hotel entry');
+eq(h2.last('Compound Chest', 'Incline DB', '3000-01-01', DEFAULT_LOCATION).session.location, 'Hotel', 'dumbbells compare across gyms');
+eq(h2.last('Chest flye', 'Arsenal plate', '3000-01-01', 'Some Other Gym'), null, 'machine at a new gym has no history');
+
+// ----- older-day diff -----
+const lastPush = h.lastOfType('Strength: Push', '2999-01-01');
+const olderPush = h.sessions.find(s => s !== lastPush && s.type === 'Strength: Push' && s.exercises[0].variation !== lastPush.exercises[0].variation);
+const d = sessionDiff(olderPush, lastPush);
+eq(d.includes('Compound Chest: Barbell bench') && d.some(x => x.startsWith('Overhead press:')), true, 'diff names swapped machines: ' + d.join(' · '));
+eq(sessionDiff(lastPush, lastPush), [], 'same session has no diff');
 
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');
