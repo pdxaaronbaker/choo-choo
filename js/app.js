@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js?v=13';
-import { auth } from './google.js?v=13';
-import { Store } from './store.js?v=13';
+} from './core.js?v=14';
+import { auth } from './google.js?v=14';
+import { Store } from './store.js?v=14';
 
 // ---------- setup ----------
 
