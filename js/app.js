@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
-  isPortable, locKey, DEFAULT_LOCATION, warmups, working, sessionKey, cloneStructure,
+  isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js?v=8';
-import { auth } from './google.js?v=8';
-import { Store } from './store.js?v=8';
+} from './core.js?v=10';
+import { auth } from './google.js?v=10';
+import { Store } from './store.js?v=10';
 
 // ---------- setup ----------
 
@@ -55,7 +55,22 @@ function route() {
 }
 const go = (h) => { location.hash = h; };
 
-window.addEventListener('hashchange', () => { draft = null; dayEdit = null; render(); window.scrollTo(0, 0); });
+// In-app back stack, so "‹" returns to wherever you tapped from.
+const navStack = [location.hash || '#/week'];
+let replacing = false;
+window.addEventListener('hashchange', () => {
+  const h = location.hash || '#/week';
+  if (replacing) { navStack[navStack.length - 1] = h; replacing = false; }
+  else if (navStack.length > 1 && navStack[navStack.length - 2] === h) navStack.pop();
+  else navStack.push(h);
+  draft = null; dayEdit = null; varOpen = null; varExpanded = false;
+  render(); window.scrollTo(0, 0);
+});
+function goBack(fallback) {
+  if (navStack.length > 1) history.back(); else go(fallback || '#/week');
+}
+// Swap the current screen without leaving it in the back stack (new -> session).
+function replaceTo(h) { replacing = true; location.replace(h); }
 store.on(() => { renderStatus(); if (route().name !== 's' && !dayEdit) render(); });
 window.addEventListener('online', () => store.sync());
 document.addEventListener('change', (ev) => {
@@ -328,7 +343,7 @@ function renderNew(date, slot = 'AM', type = '', locParam = '') {
     return diff.slice(0, 4).map(esc).join(' · ') + (diff.length > 4 ? ` · +${diff.length - 4} more` : '');
   };
   $app.innerHTML = `
-    <div class="bar"><button class="btn ghost" data-go="#/day/${date}">‹</button><div class="bar-title">New · ${nice(date)}</div><span></span></div>
+    <div class="bar"><button class="btn ghost" data-back="#/week/${date}">‹</button><div class="bar-title">New · ${nice(date)}</div><span></span></div>
     <div class="card">
       <label class="lbl">Session</label>
       <div class="seg">${['AM', 'PM'].map((s) => `<button class="${s === slot ? 'on' : ''}" data-go="${link(chosen, s)}">${s}</button>`).join('')}</div>
@@ -349,14 +364,14 @@ function renderNew(date, slot = 'AM', type = '', locParam = '') {
   if (startEmpty) startEmpty.onclick = () => {
     if (store.get(sessionKey(date, slot)) && !confirm(`Replace the existing ${slot} session?`)) return;
     store.upsert({ date, slot, type: chosen, location: locNow(), miles: '', notes: '', exercises: [] });
-    go(`#/s/${date}/${slot}`);
+    replaceTo(`#/s/${date}/${slot}`);
   };
   $app.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => {
     const [d, sl] = b.dataset.copy.split('|');
     const src = store.history.sessions.find((s) => s.date === d && s.slot === sl && s.exercises.length);
     if (store.get(sessionKey(date, slot)) && !confirm(`Replace the existing ${slot} session?`)) return;
     store.upsert(cloneStructure(src, date, slot, chosen, locNow()));
-    go(`#/s/${date}/${slot}`);
+    replaceTo(`#/s/${date}/${slot}`);
   });
 }
 
@@ -375,7 +390,7 @@ function renderSession(date, slot, forceMode) {
   const lift = isLiftType(draft.type) || draft.exercises.length;
   $app.innerHTML = `
     <div class="bar sticky">
-      <button class="btn ghost" data-go="#/day/${date}">‹</button>
+      <button class="btn ghost" data-back="#/week/${date}">‹</button>
       <div class="bar-title">${nice(date)} · ${esc(slot)} <span class="chip ${typeClass(draft.type)}">${esc(displayType(draft.type) || 'Workout')}</span></div>
       <span></span>
     </div>
@@ -417,17 +432,13 @@ function prevFor(e) {
 
 function exerciseCard(e, i) {
   const { same, any, ref } = prevFor(e);
-  const varOpts = variationOptions(e);
   const head = `<div class="ex-head">
       <span class="ex-num">${i + 1}</span>
       ${mode === 'plan'
         ? `<input class="ex-name" data-f="name" list="dl-ex" value="${esc(e.name)}" placeholder="Exercise">`
         : `<a class="ex-title" href="#/ex/${encodeURIComponent(e.name)}/${encodeURIComponent(e.variation)}">${esc(e.name) || 'Exercise'}</a>`}
     </div>
-    <div class="ex-var">
-      <input data-f="variation" list="dl-var-${i}" value="${esc(e.variation)}" placeholder="Variation / machine">
-      <datalist id="dl-var-${i}">${varOpts.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>
-    </div>`;
+    ${variationPicker(e, i)}`;
 
   if (mode === 'plan') {
     const nW = warmups(e).length, nS = working(e).length;
@@ -455,11 +466,14 @@ function exerciseCard(e, i) {
     const label = s.wu ? `W${kindIndex(e, j) + 1}` : `${kindIndex(e, j) + 1}`;
     const cmp = s.wu ? null : compareSets(s, p);
     const pr = !s.wu && isPR(s, best);
+    const u = unitOf(s);
+    const pw = p ? (unitOf(p) === 'bw' ? (p.w && !/^bw$/i.test(p.w) ? p.w : '') : p.w) : '';
     return `<div class="set-row ${s.wu ? 'wu' : ''} ${cmp === 'up' ? 'up' : ''}" data-j="${j}">
       <span class="set-n">${label}</span>
       <button class="prev" data-act="fill" ${p ? '' : 'disabled'}>${esc(fmtSet(p)) || '–'}</button>
-      <input class="w" data-s="w" inputmode="decimal" value="${esc(s.w)}" placeholder="${esc(p ? p.w : 'lb')}">
-      <input class="r" data-s="r" inputmode="decimal" value="${esc(s.r)}" placeholder="${esc(p ? p.r : 'reps')}">
+      <span class="cell"><input class="w" data-s="w" inputmode="decimal" value="${esc(u === 'bw' && /^bw$/i.test(s.w) ? '' : s.w)}" placeholder="${esc(u === 'bw' ? (pw ? '+' + pw : 'BW') : pw || u)}"><button class="x" data-clear="w" tabindex="-1" aria-label="Clear">×</button></span>
+      <select class="unit" data-s="u">${['lb', 'kg', 'bw'].map((x) => `<option value="${x}" ${u === x ? 'selected' : ''}>${x === 'lb' ? 'lbs' : x === 'kg' ? 'kg' : 'BW'}</option>`).join('')}</select>
+      <span class="cell"><input class="r" data-s="r" inputmode="decimal" value="${esc(s.r)}" placeholder="${esc(p ? p.r : 'reps')}"><button class="x" data-clear="r" tabindex="-1" aria-label="Clear">×</button></span>
       <span class="ind ${cmp || ''}">${indText(cmp, pr)}</span>
     </div>`;
   };
@@ -468,16 +482,14 @@ function exerciseCard(e, i) {
 
   return `<div class="card ex" data-i="${i}">${head}
     <div class="last">${lastLine(same, any, e)}</div>
-    ${variationChips(e)}
     <div class="section-lbl">Warm-up <button class="btn small link" data-act="wuplus">+ Warm-up</button>${warmups(e).length ? '<button class="btn small link" data-act="wuminus">− Warm-up</button>' : ''}</div>
-    ${warmRows ? `<div class="set-head"><span></span><span>Last</span><span>Weight</span><span>Reps</span><span></span></div>${warmRows}` : ''}
+    ${warmRows ? `<div class="set-head"><span></span><span>Last</span><span>Weight</span><span>Unit</span><span>Reps</span><span></span></div>${warmRows}` : ''}
     <div class="section-lbl">Working sets</div>
-    <div class="set-head"><span>Set</span><span>Last${ref && ref !== same ? ' (other var.)' : ''}</span><span>Weight</span><span>Reps</span><span></span></div>
+    <div class="set-head"><span>Set</span><span>Last${ref && ref !== same ? ' (other)' : ''}</span><span>Weight</span><span>Unit</span><span>Reps</span><span></span></div>
     ${workRows}
     <div class="row-actions tight">
       <button class="btn small" data-act="setplus">+ Set</button>
       ${working(e).length > 1 ? '<button class="btn small" data-act="setminus">− Set</button>' : ''}
-      <button class="btn small" data-act="bw">BW</button>
       ${ref ? '<button class="btn small" data-act="fillall">Copy last</button>' : ''}
     </div>
     <div class="summary">${summaryLine(e, ref)}</div>
@@ -513,15 +525,6 @@ function indText(cmp, pr) {
   return cmp === 'up' ? '▲' : cmp === 'down' ? '▼' : cmp === 'same' ? '=' : '';
 }
 
-// Variation suggestions: at home, everything you've used. Away, what you've
-// used at this location plus gym-agnostic equipment.
-function variationOptions(e) {
-  const loc = curLoc();
-  if (loc === undefined || isHome(loc)) return store.history.variationNames(e.name);
-  const here = store.history.variations(e.name, draft.date).filter((v) => v.portable || locKey(v.location) === locKey(loc)).map((v) => v.variation).filter(Boolean);
-  return [...new Set([...here, ...COMMON_EQUIPMENT])];
-}
-
 const atTag = (session) => {
   const l = sessionLoc(session);
   return curLoc() !== undefined && locKey(l) !== locKey(curLoc()) ? ` @ ${esc(l)}` : '';
@@ -537,23 +540,36 @@ function lastLine(same, any, e) {
     bits.push(`<div><span class="tag alt">Last · ${esc(any.ex.variation || 'no variation')}${atTag(any.session)}</span> ${niceShort(any.session.date)}: ${esc(setsLine(any.ex))}</div>`);
   }
   const best = store.history.best(e.name, e.variation, loc, draft.date);
-  if (best && same) bits.push(`<div class="muted small">Best on this variation: ${fmtNum(best.top.w)}×${fmtNum(best.top.r)} (${niceShort(best.date)})</div>`);
+  if (best && same) bits.push(`<div class="muted small">Best on this variation: ${esc(fmtTop(best.top))} (${niceShort(best.date)})</div>`);
   if (!same && !any) bits.push('<div class="muted">First time logging this one.</div>');
   return bits.join('');
 }
 
-// Other machines you've used for this exercise, so a swap shows its last numbers.
-function variationChips(e) {
-  if (!e.name) return '';
+// Variation / equipment dropdown: your 5 most recent first (filtered to what
+// fits this gym), then "+ Add equipment", then the rest behind "Show more".
+let varOpen = null;     // index of the exercise whose dropdown is open
+let varExpanded = false;
+function variationPicker(e, i) {
   const loc = curLoc();
-  const vars = store.history.variations(e.name, draft.date)
-    .filter((v) => varKey(v.variation) !== varKey(e.variation))
-    .filter((v) => loc === undefined || v.portable || locKey(v.location) === locKey(loc));
-  if (!vars.length) return '';
-  return `<details class="vars"><summary>Swap machine (${vars.length} other${vars.length > 1 ? 's' : ''})</summary>
-    ${vars.slice(0, 8).map((v) => `<button class="var-opt" data-act="swap" data-v="${esc(v.variation)}">
-      <b>${esc(v.variation || 'no variation')}</b><span class="muted small">${niceShort(v.date)} · top ${v.top ? `${fmtNum(v.top.w)}×${fmtNum(v.top.r)}` : '–'}</span></button>`).join('')}
-  </details>`;
+  const open = varOpen === i;
+  const current = `<button class="var-btn" data-act="varopen">${esc(e.variation) || '<span class="muted">Choose equipment</span>'}<span class="caret">${open ? '▴' : '▾'}</span></button>`;
+  if (!open) return `<div class="ex-var">${current}</div>`;
+  const vars = e.name ? store.history.variations(e.name, draft.date)
+    .filter((v) => loc === undefined || v.portable || locKey(v.location) === locKey(loc)) : [];
+  // one entry per variation name, newest first
+  const seen = new Set();
+  const list = vars.filter((v) => { const k = varKey(v.variation); if (seen.has(k)) return false; seen.add(k); return true; });
+  const extra = loc !== undefined && !isHome(loc) ? COMMON_EQUIPMENT.filter((c) => !seen.has(varKey(c))) : [];
+  const shown = varExpanded ? list : list.slice(0, 5);
+  const opt = (v) => `<button class="var-opt ${varKey(v.variation) === varKey(e.variation) ? 'sel' : ''}" data-act="swap" data-v="${esc(v.variation)}">
+      <b>${esc(v.variation || 'No variation')}</b><span class="muted small">${niceShort(v.date)}${v.top ? ' · top ' + esc(fmtTop(v.top)) : ''}</span></button>`;
+  return `<div class="ex-var">${current}
+    <div class="var-panel">
+      ${shown.map(opt).join('') || '<div class="muted small">No history for this exercise yet.</div>'}
+      ${extra.length ? `<div class="chips small-chips">${extra.map((c) => `<button class="chip t-other" data-act="swap" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
+      <div class="inline add-var"><input class="var-new" placeholder="+ Add equipment (e.g. Smith machine)"><button class="btn small primary" data-act="varadd">Add</button></div>
+      ${list.length > 5 ? `<button class="btn small link" data-act="varmore">${varExpanded ? 'Show fewer' : `Show ${list.length - 5} more`}</button>` : ''}
+    </div></div>`;
 }
 
 function summaryLine(e, ref) {
@@ -566,9 +582,9 @@ function summaryLine(e, ref) {
   else if ((a.w || 0) < (b.w || 0) || (a.r || 0) < (b.r || 0)) verdict = 'down';
   const pct = vb ? Math.round(((va - vb) / vb) * 100) : null;
   // Only compare volume once you've logged as many sets as last time.
-  const logged = working(e).filter((s) => String(s.w).trim() && String(s.r).trim()).length;
+  const logged = working(e).filter((s) => (String(s.w).trim() || unitOf(s) === 'bw') && String(s.r).trim()).length;
   return `<span class="ind ${verdict}">${verdict === 'up' ? '▲ Heavier' : verdict === 'down' ? '▼ Lighter' : '= Matched'}</span>
-    top ${fmtNum(b.w)}×${fmtNum(b.r)} → <b>${fmtNum(a.w)}×${fmtNum(a.r)}</b>
+    top ${esc(fmtTop(b))} → <b>${esc(fmtTop(a))}</b>
     ${pct !== null && isFinite(pct) && logged >= working(ref.ex).filter((s) => s.w || s.r).length ? ` · volume ${pct >= 0 ? '+' : ''}${pct}%` : ''}`;
 }
 
@@ -616,7 +632,26 @@ function bindSession() {
     saveDraft();
   });
   // Variation or name changed: refresh the "last time" panel for that card.
+  // × inside a box clears it without losing focus
+  exlist.addEventListener('pointerdown', (ev) => {
+    const x = ev.target.closest('[data-clear]');
+    if (!x) return;
+    ev.preventDefault();
+    const input = x.parentElement.querySelector('input');
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+  });
+  exlist.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && ev.target.classList.contains('var-new')) ev.target.closest('.ex').querySelector('[data-act="varadd"]').click();
+  });
   exlist.addEventListener('change', (ev) => {
+    if (ev.target.dataset.s === 'u') {
+      const i = +ev.target.closest('.ex').dataset.i, j = +ev.target.closest('.set-row').dataset.j;
+      const st = draft.exercises[i].sets[j];
+      if (st.u === 'bw' && !/^\+/.test(st.w)) st.w = ''; // BW: weight box becomes optional added weight
+      rerenderCard(i); saveDraft(true); return;
+    }
     const card = ev.target.closest('.ex');
     if (card && (ev.target.dataset.f === 'variation' || ev.target.dataset.f === 'name')) {
       draft.exercises[+card.dataset.i][ev.target.dataset.f] = cleanName(ev.target.value);
@@ -632,8 +667,8 @@ function bindSession() {
     const e = draft.exercises[i];
     const { ref } = prevFor(e);
     const act = btn.dataset.act;
-    const lastOf = (list) => (list.length ? list[list.length - 1].w : '');
-    if (act === 'setplus') e.sets.push({ w: lastOf(working(e)), r: '' });
+    const lastOf = (list) => (list.length ? list[list.length - 1] : null);
+    if (act === 'setplus') { const l = lastOf(working(e)); e.sets.push({ w: l ? l.w : '', r: '', ...(l && l.u ? { u: l.u } : {}) }); }
     else if (act === 'setminus') {
       const k = e.sets.map((s) => !s.wu).lastIndexOf(true);
       if (k >= 0 && (working(e).length > 1 || mode === 'plan')) e.sets.splice(k, 1);
@@ -645,18 +680,24 @@ function bindSession() {
     } else if (act === 'fill') {
       const j = +btn.closest('.set-row').dataset.j;
       const p = prevSet(e, j, ref);
-      if (p) e.sets[j] = { w: p.w, r: p.r, ...(e.sets[j].wu ? { wu: true } : {}) };
+      if (p) e.sets[j] = { w: p.w, r: p.r, ...(p.u ? { u: p.u } : {}), ...(e.sets[j].wu ? { wu: true } : {}) };
     } else if (act === 'fillall') {
       if (ref) {
         // add missing rows so the shape matches last time, then fill empties
         while (warmups(e).length < warmups(ref.ex).length) e.sets.splice(warmups(e).length, 0, { w: '', r: '', wu: true });
         while (working(e).length < working(ref.ex).length) e.sets.push({ w: '', r: '' });
-        e.sets.forEach((s, j) => { const p = prevSet(e, j, ref); if (p && !s.w && !s.r) { s.w = p.w; s.r = p.r; } });
+        e.sets.forEach((s, j) => { const p = prevSet(e, j, ref); if (p && !s.w && !s.r) { s.w = p.w; s.r = p.r; if (p.u) s.u = p.u; } });
       }
-    } else if (act === 'bw') {
-      e.sets.forEach((s) => { if (!s.wu && !s.w) s.w = 'BW'; });
+    } else if (act === 'varopen') {
+      varOpen = varOpen === i ? null : i; varExpanded = false;
+    } else if (act === 'varmore') {
+      varExpanded = !varExpanded;
+    } else if (act === 'varadd') {
+      const v = cleanName(card.querySelector('.var-new').value);
+      if (!v) return;
+      e.variation = v; varOpen = null;
     } else if (act === 'swap') {
-      e.variation = btn.dataset.v;
+      e.variation = btn.dataset.v; varOpen = null;
     } else if (act === 'up' && i > 0) {
       [draft.exercises[i - 1], draft.exercises[i]] = [draft.exercises[i], draft.exercises[i - 1]];
       saveDraft(true); return renderSession(draft.date, draft.slot);
@@ -699,13 +740,13 @@ function bindSession() {
   document.getElementById('done').onclick = () => {
     saveDraft(true);
     store.sync();
-    go(`#/week/${draft.date}`);
+    goBack(`#/week/${draft.date}`);
   };
   document.getElementById('delSession').onclick = () => {
     if (!confirm('Delete this session from the Claude Testing tab?')) return;
     clearTimeout(saveT);
     store.remove(sessionKey(draft.date, draft.slot));
-    go(`#/day/${draft.date}`);
+    goBack(`#/week/${draft.date}`);
   };
 }
 
@@ -715,9 +756,9 @@ function renderExercise(name, variation) {
   const vars = store.history.variations(name);
   const filter = variation != null && variation !== 'all' ? variation : null;
   const entries = [...store.history.entries(name)].filter((it) => filter === null || varKey(it.ex.variation) === varKey(filter));
-  const back = history.length > 1 ? 'javascript:history.back()' : '#/week';
+
   let html = `
-    <div class="bar"><a class="btn ghost" href="${back}">‹</a><div class="bar-title">${esc(cleanName(name))}</div><span></span></div>
+    <div class="bar"><button class="btn ghost" data-back="#/week">‹</button><div class="bar-title">${esc(cleanName(name))}</div><span></span></div>
     <div class="chips">
       <a class="chip ${filter === null ? 'sel' : ''}" href="#/ex/${encodeURIComponent(name)}/all">All</a>
       ${vars.map((v) => `<a class="chip ${filter !== null && varKey(v.variation) === varKey(filter) ? 'sel' : ''}" href="#/ex/${encodeURIComponent(name)}/${encodeURIComponent(v.variation)}">${esc(v.variation || 'none')} <span class="muted">${v.count}</span></a>`).join('')}
@@ -735,7 +776,7 @@ function renderExercise(name, variation) {
     html += `<a class="hist-row" href="#/day/${it.session.date}">
       <div><b>${niceShort(it.session.date)}</b> <span class="muted small">${esc(it.ex.variation)}</span></div>
       <div class="small">${esc(setsLine(it.ex))}</div>
-      <div class="small">top ${t ? `${fmtNum(t.w)}×${fmtNum(t.r)}` : '–'} <span class="ind ${ind}">${ind === 'up' ? '▲' : ind === 'down' ? '▼' : ind === 'same' ? '=' : ''}</span></div>
+      <div class="small">top ${t ? esc(fmtTop(t)) : '–'} <span class="ind ${ind}">${ind === 'up' ? '▲' : ind === 'down' ? '▼' : ind === 'same' ? '=' : ''}</span></div>
     </a>`;
   });
   html += '</div>';
@@ -769,6 +810,8 @@ function renderSettings() {
 // ---------- global click handling ----------
 
 document.addEventListener('click', (ev) => {
+  const bk = ev.target.closest('[data-back]');
+  if (bk) { ev.preventDefault(); goBack(bk.dataset.back); return; }
   const g = ev.target.closest('[data-go]');
   if (g) { ev.preventDefault(); go(g.dataset.go); return; }
   const de = ev.target.closest('[data-dayedit]');

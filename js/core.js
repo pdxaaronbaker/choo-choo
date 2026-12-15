@@ -12,7 +12,7 @@ const MONTHS = {
 const NON_LIFT = ['surf', 'run', 'rest', 'walk', 'sauna', 'hike', 'swim', 'yoga', 'bike', 'golf', 'off', 'travel'];
 
 export const SET_COLS = 5; // Training Plan has Set 1..Set 5 (columns G..K)
-export const APP_HEADER = ['Date', 'Session', 'Workout Type', 'Miles', 'Order', 'Exercise', 'Variation', 'Set', 'Weight', 'Reps', 'Notes', 'Updated', 'Location'];
+export const APP_HEADER = ['Date', 'Session', 'Workout Type', 'Miles', 'Order', 'Exercise', 'Variation', 'Set', 'Weight', 'Reps', 'Notes', 'Updated', 'Location', 'Unit'];
 
 const pad = (n) => String(n).padStart(2, '0');
 const cell = (row, i) => (row && row[i] != null ? String(row[i]).trim() : '');
@@ -89,8 +89,12 @@ export function isFootType(t) {
 export function exKey(name) {
   return (name || '').trim().toLowerCase().replace(/^[a-z]\d+\.\s*/, '').replace(/\s+/g, ' ');
 }
+// Your shorthand: OH overhead, SL single leg, SA single arm, DB dumbbell,
+// BB barbell, BW bodyweight, KB kettlebell. "OH DB" matches "Overhead dumbbell".
+const SHORTHAND = { oh: 'overhead', sl: 'single leg', sa: 'single arm', db: 'dumbbell', dbs: 'dumbbell', dumbbells: 'dumbbell', bb: 'barbell', bw: 'bodyweight', kb: 'kettlebell', kbs: 'kettlebell' };
 export function varKey(v) {
-  return (v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return (v || '').trim().toLowerCase().replace(/\s+/g, ' ')
+    .split(' ').map((w) => SHORTHAND[w] || w).join(' ');
 }
 export function cleanName(name) {
   return (name || '').trim().replace(/\s+/g, ' ');
@@ -115,7 +119,7 @@ export function parseTrainingPlan(rows) {
       for (let j = 0; j < SET_COLS; j++) {
         const w = e.w[j] || '';
         const r = e.r[j] || '';
-        if (w || r) sets.push({ w, r });
+        if (w || r) sets.push(/^bw$/i.test(w) ? { w: '', r, u: 'bw' } : { w, r });
       }
       return { name: cleanName(e.name), variation: cleanName(e.variation), sets: splitWarmups(sets), notes: '' };
     });
@@ -228,8 +232,12 @@ export function parseAppRows(rows) {
     const setCell = cell(r, 7);
     const wuNo = /^w(\d+)$/i.exec(setCell);
     const setNo = parseInt(setCell, 10);
-    if (wuNo) ex.warm[+wuNo[1] - 1] = { w: cell(r, 8), r: cell(r, 9), wu: true };
-    else if (setNo) ex.sets[setNo - 1] = { w: cell(r, 8), r: cell(r, 9) };
+    const unitCell = cell(r, 13).toLowerCase();
+    const st = { w: cell(r, 8), r: cell(r, 9) };
+    if (unitCell === 'kg' || unitCell === 'bw') st.u = unitCell;
+    else if (/^bw$/i.test(st.w)) { st.u = 'bw'; st.w = ''; }
+    if (wuNo) ex.warm[+wuNo[1] - 1] = { ...st, wu: true };
+    else if (setNo) ex.sets[setNo - 1] = st;
     if (cell(r, 10)) ex.notes = cell(r, 10);
   }
   const out = [];
@@ -264,6 +272,7 @@ export function sessionToRows(s, stamp = new Date().toISOString()) {
         ...base, '', i + 1, cleanName(e.name), cleanName(e.variation),
         label, st ? toCell(st.w) : '', st ? toCell(st.r) : '',
         j === 0 ? e.notes || '' : '', stamp, loc,
+        st ? ({ kg: 'kg', bw: 'BW' }[unitOf(st)] || 'lb') : '',
       ]);
     });
   });
@@ -277,18 +286,43 @@ export function sortSessions(list) {
 // ---------- Numbers and comparisons ----------
 
 // One cell can hold "60;65" (ramp sets packed in one cell). Pair weights with reps by position.
+// Units: 'lb' (default), 'kg', 'bw' (bodyweight). Old rows wrote "BW" as the weight.
+export const KG_TO_LB = 2.20462;
+export function unitOf(set) {
+  if (!set) return 'lb';
+  const u = String(set.u || '').trim().toLowerCase();
+  if (u === 'kg' || u === 'bw') return u;
+  if (/^bw$/i.test(String(set.w || '').trim())) return 'bw';
+  return 'lb';
+}
+
+// Weights are compared in pounds; kg gets converted.
 export function pairs(set) {
+  const u = unitOf(set);
   const ws = String(set.w || '').split(';').map((x) => x.trim());
   const rs = String(set.r || '').split(';').map((x) => x.trim());
   const n = Math.max(ws.length, rs.length);
   const out = [];
   for (let i = 0; i < n; i++) {
-    const w = ws[i] ?? ws[ws.length - 1] ?? '';
+    let w = ws[i] ?? ws[ws.length - 1] ?? '';
     const r = rs[i] ?? '';
-    if (w === '' && r === '') continue;
-    out.push({ w: parseWeight(w), r: parseReps(r), bw: /^bw$/i.test(w) });
+    if (u === 'bw' && /^bw$/i.test(w)) w = '';
+    if (w === '' && r === '' ) continue;
+    const raw = u === 'bw' ? (w === '' ? 0 : parseWeight(w)) : parseWeight(w);
+    out.push({ w: u === 'kg' ? raw * KG_TO_LB : raw, raw, u, r: parseReps(r), bw: u === 'bw' });
   }
   return out;
+}
+
+const unitLabel = (u) => (u === 'kg' ? 'kg' : 'lbs');
+
+// "70 lbs × 10", "16 kg × 12", "BW × 10", "BW +25 lbs × 8"
+export function fmtTop(p) {
+  if (!p) return '';
+  const r = isNaN(p.r) ? '' : ` × ${fmtNum(p.r)}`;
+  if (p.bw) return `BW${p.raw ? ` +${fmtNum(p.raw)} lbs` : ''}${r}`;
+  if (isNaN(p.raw)) return r ? `${fmtNum(p.r)} reps` : '';
+  return `${fmtNum(p.raw)} ${unitLabel(p.u)}${r}`;
 }
 
 export function parseWeight(s) {
@@ -354,12 +388,16 @@ export function compareSets(cur, prev) {
 
 export function fmtSet(s) {
   if (!s) return '';
-  const w = String(s.w || '').trim();
+  const u = unitOf(s);
+  let w = String(s.w || '').trim();
   const r = String(s.r || '').trim();
+  if (u === 'bw' && /^bw$/i.test(w)) w = '';
+  if (!w && !r && u !== 'bw') return '';
   if (!w && !r) return '';
-  if (!r) return w;
-  if (!w) return `${r} reps`;
-  return `${w}×${r}`;
+  const wt = u === 'bw' ? `BW${w ? ` +${w} lbs` : ''}` : w ? `${w} ${unitLabel(u)}` : '';
+  if (!r) return wt;
+  if (!wt) return `${r} reps`;
+  return `${wt} × ${r}`;
 }
 
 export function fmtNum(n) {
@@ -506,8 +544,11 @@ export function cloneStructure(src, date, slot, type, location) {
         variation: cleanName(e.variation),
         notes: '',
         sets: [
-          ...warmups(e).map(() => ({ w: '', r: '', wu: true })),
-          ...Array.from({ length: Math.max(working(e).length, 1) }, () => ({ w: '', r: '' })),
+          ...warmups(e).map((x) => ({ w: '', r: '', wu: true, ...(unitOf(x) !== 'lb' ? { u: unitOf(x) } : {}) })),
+          ...Array.from({ length: Math.max(working(e).length, 1) }, (_, k) => {
+            const u = unitOf(working(e)[k] || working(e)[0]);
+            return { w: '', r: '', ...(u !== 'lb' ? { u } : {}) };
+          }),
         ],
       })),
   };

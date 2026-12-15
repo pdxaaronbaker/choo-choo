@@ -134,7 +134,7 @@ main { padding: 12px 12px calc(80px + var(--safe-bot)); max-width: 640px; margin
 .plan-row .lbl { margin: 0; }
 .spacer { flex: 1; }
 
-.set-head, .set-row { display: grid; grid-template-columns: 26px 1.2fr 1fr 0.8fr 22px; gap: 6px; align-items: center; }
+.set-head, .set-row { display: grid; grid-template-columns: 24px 1.25fr 0.95fr 0.8fr 0.75fr 20px; gap: 5px; align-items: center; }
 .set-head { color: var(--muted); font-size: 11px; margin-top: 6px; }
 .set-row { margin: 5px 0; }
 .set-n { color: var(--muted); text-align: center; font-weight: 700; }
@@ -174,3 +174,18 @@ select.older { width: 100%; background: var(--card2); color: var(--text); border
 .set-row.up { background: rgba(62, 207, 142, 0.14); border-radius: 10px; }
 .set-row.up input { border-color: var(--up); color: var(--up); }
 .pr { background: #f5c542; color: #1a1300; border-radius: 6px; padding: 1px 4px; font-size: 10px; font-weight: 800; }
+
+.cell { position: relative; display: block; }
+.cell input { width: 100%; }
+.cell .x { display: none; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; border: none; background: #4a5160; color: #fff; font-size: 15px; line-height: 22px; padding: 0; }
+.cell:focus-within input:not(:placeholder-shown) + .x { display: block; }
+.cell:focus-within input { padding-right: 24px; }
+select.unit { width: 100%; background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 2px; font-size: 14px; text-align: center; -webkit-appearance: none; appearance: none; }
+.set-row.up select.unit { border-color: var(--up); color: var(--up); }
+.prev { font-size: 12px; }
+.var-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 16px; text-align: left; }
+.caret { color: var(--muted); margin-left: 8px; }
+.var-panel { border: 1px solid var(--line); border-top: none; border-radius: 0 0 10px 10px; padding: 6px; margin-top: -4px; background: var(--card); }
+.var-opt.sel { border-color: var(--accent); }
+.add-var input { padding: 8px 10px; }
+.small-chips .chip { font-size: 13px; padding: 5px 10px; }

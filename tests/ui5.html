@@ -1,0 +1,62 @@
+<!doctype html><meta charset="utf-8"><title>ui test 5</title>
+<style>body{margin:0}iframe{width:390px;height:1500px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Back navigation, units, clear buttons, equipment dropdown (demo mode).
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const stop = parseInt(new URLSearchParams(location.search).get('stop') || '99', 10);
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+(async () => {
+  localStorage.clear();
+  const t = new Date(); t.setDate(t.getDate() + 2); const day = iso(t);
+  f.src = `../index.html?demo=1#/week/${day}`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const txt = (el) => el.textContent.trim().replace(/\s+/g, ' ');
+  try {
+    // 1. Start from week, back -> week
+    W.location.hash = `#/new/${day}/AM/Strength%3A%20Pull`; await wait(300);
+    q('[data-back]').click(); await wait(400);
+    log('back from New goes to: ' + W.location.hash);
+    // 2. New -> copy -> session; back -> week (New is not left in the stack)
+    W.location.hash = `#/new/${day}/AM/Strength%3A%20Pull`; await wait(300);
+    q('[data-copy]').click(); await wait(400);
+    log('after copy: ' + W.location.hash);
+    q('.bar [data-back]').click(); await wait(400);
+    log('back from session goes to: ' + W.location.hash);
+    // reopen via Workout button
+    q('.go-btn').click(); await wait(400);
+    const cards = () => qa('.ex');
+    const pull = cards()[0];
+    log('pull-ups unit selects: ' + [...pull.querySelectorAll('select.unit')].map(x => x.value).join(','));
+    log('pull-ups last: ' + [...pull.querySelectorAll('.set-row .prev')].map(x => x.textContent).join(' | '));
+    const row = cards()[1].querySelector('.set-row:not(.wu)');
+    log('T-bar last cell: ' + row.querySelector('.prev').textContent + ' | head: ' + txt(cards()[1].querySelectorAll('.set-head')[cards()[1].querySelectorAll('.set-head').length - 1]));
+    if (stop <= 1) return;
+    // 3. clear button
+    const w = row.querySelector('input.w'); w.focus(); w.value = '0;45;90'; w.dispatchEvent(new Event('input', { bubbles: true }));
+    const x = row.querySelector('.x');
+    log('x visible while editing: ' + (getComputedStyle(x).display !== 'none'));
+    x.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+    log('after x: "' + w.value + '" focus kept: ' + (D().activeElement === w));
+    // 4. unit to kg
+    const sel = row.querySelector('select.unit'); sel.value = 'kg'; sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); await wait(100);
+    log('unit now: ' + cards()[1].querySelector('.set-row:not(.wu) select.unit').value);
+    // 5. equipment dropdown on Compound-style exercise with multiple variations
+    const curls = cards().find(c => c.querySelector('.ex-title').textContent === 'Curls') || cards()[4];
+    curls.querySelector('[data-act="varopen"]').click(); await wait(100);
+    const c2 = cards().find(c => c.querySelector('.var-panel'));
+    log('dropdown options: ' + [...c2.querySelectorAll('.var-opt b')].map(b => b.textContent).join(', ') + ' | add box: ' + !!c2.querySelector('.var-new') + ' | more: ' + (c2.querySelector('[data-act="varmore"]') ? c2.querySelector('[data-act="varmore"]').textContent : 'none'));
+    if (stop <= 2) return;
+    c2.querySelector('.var-new').value = 'Preacher machine'; c2.querySelector('[data-act="varadd"]').click(); await wait(100);
+    const c3 = cards()[[...cards()].indexOf(cards().find(c => c.querySelector('.var-btn').textContent.includes('Preacher')))];
+    log('after add: ' + (c3 ? txt(c3.querySelector('.var-btn')) + ' | ' + txt(c3.querySelector('.last')) : 'not found'));
+    await wait(3500);
+    const sheet = JSON.parse(W.localStorage.getItem('cc.demoSheet') || '[]');
+    log('pull-ups rows unit col: ' + sheet.filter(r => r[5] === 'Pull ups').map(r => r[13]).join(','));
+    log('T-bar first set unit: ' + sheet.filter(r => r[5] === 'T-Bar Row')[0][13]);
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>

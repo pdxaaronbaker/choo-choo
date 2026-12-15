@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working } from '../js/core.js?v=4';
+import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -31,7 +31,7 @@ eq(rs.map(s => `${s.date} ${s.slot} ${s.type} ${s.exercises.length}`), ['2026-02
 eq(rs[0].exercises[1].sets, [{ w: '143;231', r: '12;14' }], 'empty leading sets dropped');
 eq(rs[1].exercises[0].variation, 'Cable rope', 'variation trimmed');
 eq(rs[1].exercises[2].sets.length, 0, 'sauna has no sets');
-eq(topSet(rs[1].exercises[1]), { w: 0, r: 70, bw: true }, 'dead hang 1:10 = 70s');
+eq([topSet(rs[1].exercises[1]).r, topSet(rs[1].exercises[1]).bw], [70, true], 'dead hang 1:10 = 70s, bodyweight');
 
 // Demo data, same parser
 const sessions = parseTrainingPlan(demoSourceRows());
@@ -114,5 +114,19 @@ const bench = h.last('Compound Chest', 'Barbell bench', '2999-01-01');
 eq([warmups(bench.ex).length, working(bench.ex).length, topSet(bench.ex).w], [3, 4, 225], 'bench: 3 warm-ups, 4 working, top 225');
 const hack = h.last('Compound Quad focus', 'Hack squat', '2999-01-01');
 eq(warmups(hack.ex).map(x => x.w), ['0', '90', '180'], 'hack squat warm-ups');
+
+// ----- units + shorthand -----
+eq([fmtSet({ w: '70', r: '10' }), fmtSet({ w: '', r: '10', u: 'bw' }), fmtSet({ w: 'BW', r: '12' }), fmtSet({ w: '16', r: '12', u: 'kg' }), fmtSet({ w: '25', r: '8', u: 'bw' })],
+   ['70 lbs × 10', 'BW × 10', 'BW × 12', '16 kg × 12', 'BW +25 lbs × 8'], 'set formatting with units');
+eq(compareSets({ w: '16', r: '10', u: 'kg' }, { w: '35', r: '10' }), 'up', '16 kg (35.3 lb) beats 35 lb');
+eq(compareSets({ w: '', r: '12', u: 'bw' }, { w: 'BW', r: '11' }), 'up', 'bodyweight reps vs old BW row');
+eq(varKey('OH DB') === varKey('Overhead dumbbell') && varKey('SA cable') === varKey('Single arm cable') && varKey('SL RDL') === varKey('single leg rdl'), true, 'shorthand matches spelled-out');
+const pull = h.last('Pull ups', '', '2999-01-01');
+eq(pull.ex.sets.map(unitOf).every(u => u === 'bw'), true, 'pull-ups read as bodyweight');
+const pclone = cloneStructure({ exercises: [pull.ex] }, '2999-02-01', 'AM', 'Strength: Pull');
+eq(unitOf(pclone.exercises[0].sets[0]), 'bw', 'copied pull-ups default to BW');
+const ur = sessionToRows({ date: '2999-02-01', slot: 'AM', type: 'Strength: Pull', exercises: [{ name: 'Swings', variation: 'KB', sets: [{ w: '24', r: '15', u: 'kg' }, { w: '', r: '10', u: 'bw' }, { w: '50', r: '10' }] }] }, 'T');
+eq(ur.slice(1).map(r => r[13]), ['kg', 'BW', 'lb'], 'Unit column values');
+eq(parseAppRows(ur.map(r => r.map(String)))[0].exercises[0].sets.map(unitOf), ['kg', 'bw', 'lb'], 'Unit column round trip');
 
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');
