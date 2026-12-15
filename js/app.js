@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
-  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, isCardio, isCardioName,
-} from './core.js?v=33';
-import { auth } from './google.js?v=33';
-import { Store } from './store.js?v=33';
+  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, isCardio, isCardioName, normalizeGroups, groupLabels,
+} from './core.js?v=35';
+import { auth } from './google.js?v=35';
+import { Store } from './store.js?v=35';
 
 // ---------- setup ----------
 
@@ -486,6 +486,29 @@ function prevFor(e) {
   return { same, any, ref: same || (fair ? any : null) };
 }
 
+// ---------- superset helpers ----------
+const ssLabel = (i) => groupLabels(draft.exercises)[i] || '';
+const numBadge = (i) => { const l = ssLabel(i); return `<span class="ex-num ${l ? 'ss' : ''}">${l || i + 1}</span>`; };
+function ssClass(i) {
+  const g = draft.exercises[i] && draft.exercises[i].group;
+  if (!g) return '';
+  const prev = draft.exercises[i - 1], next = draft.exercises[i + 1];
+  return `ss${!prev || prev.group !== g ? ' ss-first' : ''}${!next || next.group !== g ? ' ss-last' : ''}`;
+}
+const ssAttr = (i) => (draft.exercises[i] && draft.exercises[i].group ? ` data-ss="${draft.exercises[i].group}"` : '');
+function ssButton(i) {
+  const e = draft.exercises[i], next = draft.exercises[i + 1];
+  if (e.group) return '<button class="btn small" data-act="ssout">Unlink superset</button>';
+  return next ? '<button class="btn small" data-act="ssnext">⛓ Superset with next</button>' : '';
+}
+function linkNext(i) {
+  const e = draft.exercises[i], next = draft.exercises[i + 1];
+  if (!next) return;
+  const g = e.group || next.group || 'Z';
+  e.group = g; next.group = g;
+  normalizeGroups(draft.exercises);
+}
+
 const cardioBox = (e) => `<label class="cardio-box"><input type="checkbox" data-act="cardio" ${isCardio(e) ? 'checked' : ''}> Cardio / intervals <span class="muted small">(minutes and miles, no sets)</span></label>`;
 
 // Cardio card: minutes, miles, notes. No sets, PRs or overload.
@@ -495,8 +518,8 @@ function cardioCard(e, i) {
   const name = mode === 'plan'
     ? exercisePicker(e, i)
     : `<span class="ex-title">${esc(e.name) || 'Cardio'}</span><span class="chip t-run small-chip">Cardio</span>`;
-  return `<div class="card ex cardio" data-i="${i}">
-    <div class="ex-head"><span class="ex-num">${i + 1}</span>${name}</div>
+  return `<div class="card ex ${ssClass(i)} cardio" data-i="${i}"${ssAttr(i)}>
+    <div class="ex-head">${numBadge(i)}${name}</div>
     ${mode === 'plan' ? cardioBox(e) : ''}
     ${lastTxt ? `<div class="last muted small">${lastTxt}</div>` : ''}
     <div class="cardio-fields">
@@ -504,7 +527,7 @@ function cardioCard(e, i) {
       <label><span class="lbl">Miles</span><input data-f="mi" inputmode="decimal" value="${esc(e.mi || '')}" placeholder="${esc(last && last.ex.mi ? last.ex.mi : 'optional')}"></label>
     </div>
     <input class="ex-notes" data-f="notes" value="${esc(e.notes)}" placeholder="Notes (level, incline, intervals)">
-    ${mode === 'plan' ? `<div class="plan-row"><span class="spacer"></span>
+    ${mode === 'plan' ? `<div class="plan-row">${ssButton(i)}<span class="spacer"></span>
       <button class="btn small" data-act="up" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button class="btn small" data-act="down" ${i === draft.exercises.length - 1 ? 'disabled' : ''}>↓</button>
       <button class="btn small danger" data-act="del">✕</button></div>` : ''}
@@ -515,11 +538,12 @@ let swipeOpen = null; // index of the card showing Skip / Delete
 
 function exerciseCard(e, i) {
   if (swipeOpen === i) {
-    return `<div class="card ex swiped" data-i="${i}">
-      <div class="ex-head"><span class="ex-num">${i + 1}</span><b class="ex-title">${esc(e.name) || 'Exercise'}</b></div>
+    return `<div class="card ex ${ssClass(i)} swiped" data-i="${i}"${ssAttr(i)}>
+      <div class="ex-head">${numBadge(i)}<b class="ex-title">${esc(e.name) || 'Exercise'}</b></div>
       <div class="swipe-actions">
         ${e.skipped ? '<button class="btn" data-act="unskip">Not skipped</button>' : '<button class="btn skip" data-act="skip">Skip this session</button>'}
         <button class="btn" data-act="cardio">${isCardio(e) ? 'Make strength' : 'Make cardio'}</button>
+        ${e.group ? '<button class="btn" data-act="ssout">Unlink superset</button>' : draft.exercises[i + 1] ? '<button class="btn" data-act="ssnext">⛓ Superset with next</button>' : ''}
         <button class="btn danger-fill" data-act="delex">Delete</button>
         <button class="btn ghost" data-act="swipeclose">Cancel</button>
       </div>
@@ -527,8 +551,8 @@ function exerciseCard(e, i) {
     </div>`;
   }
   if (e.skipped) {
-    return `<div class="card ex skipped" data-i="${i}">
-      <div class="ex-head"><span class="ex-num">${i + 1}</span><span class="ex-title">${esc(e.name) || 'Exercise'}</span></div>
+    return `<div class="card ex ${ssClass(i)} skipped" data-i="${i}"${ssAttr(i)}>
+      <div class="ex-head">${numBadge(i)}<span class="ex-title">${esc(e.name) || 'Exercise'}</span></div>
       <div class="inline skip-row"><span class="muted small">Skipped this session. Not counted in history.</span><button class="btn small link" data-act="unskip">Undo</button></div>
     </div>`;
   }
@@ -537,7 +561,7 @@ function exerciseCard(e, i) {
   if (isCardio(e)) return cardioCard(e, i);
   const { same, any, ref } = prevFor(e);
   const head = `<div class="ex-head">
-      <span class="ex-num">${i + 1}</span>
+      ${numBadge(i)}
       ${mode === 'plan'
         ? exercisePicker(e, i)
         : `<a class="ex-title" href="#/ex/${encodeURIComponent(e.name)}/${encodeURIComponent(e.variation)}">${esc(e.name) || 'Exercise'}</a>`}
@@ -546,7 +570,7 @@ function exerciseCard(e, i) {
 
   if (mode === 'plan') {
     const nW = warmups(e).length, nS = working(e).length;
-    return `<div class="card ex" data-i="${i}">${head}
+    return `<div class="card ex ${ssClass(i)}" data-i="${i}"${ssAttr(i)}>${head}
       ${cardioBox(e)}
       <div class="last">${lastLine(same, any, e)}</div>
       <div class="plan-row">
@@ -556,7 +580,7 @@ function exerciseCard(e, i) {
         <button class="btn small" data-act="setminus">−</button><b>${nS}</b><button class="btn small" data-act="setplus">+</button>
       </div>
       <div class="plan-row">
-        <span class="spacer"></span>
+        ${ssButton(i)}<span class="spacer"></span>
         <button class="btn small" data-act="up" ${i === 0 ? 'disabled' : ''}>↑</button>
         <button class="btn small" data-act="down" ${i === draft.exercises.length - 1 ? 'disabled' : ''}>↓</button>
         <button class="btn small danger" data-act="del">✕</button>
@@ -585,7 +609,7 @@ function exerciseCard(e, i) {
   const warmRows = e.sets.map((s, j) => (s.wu ? rowHtml(s, j) : '')).join('');
   const workRows = e.sets.map((s, j) => (s.wu ? '' : rowHtml(s, j))).join('');
 
-  return `<div class="card ex" data-i="${i}">${head}
+  return `<div class="card ex ${ssClass(i)}" data-i="${i}"${ssAttr(i)}>${head}
     <div class="last">${lastBrief(same, any, ref, e)}</div>
     <div class="section-lbl">Warm-up <button class="btn small link" data-act="wuplus">+ Warm-up</button>${warmups(e).length ? '<button class="btn small link" data-act="wuminus">− Warm-up</button>' : ''}</div>
     ${warmRows ? `<div class="set-head"><span></span><span>Last</span><span>Weight</span><span>Unit</span><span>Reps</span><span></span></div>${warmRows}` : ''}
@@ -883,11 +907,28 @@ function bindReorder(exlist) {
       if (c === drag.card) continue;
       const r = c.getBoundingClientRect();
       if (y > r.top && y < r.bottom) {
-        exlist.insertBefore(drag.card, y < r.top + r.height / 2 ? c : c.nextSibling);
+        const rel = (y - r.top) / r.height;
+        if (rel > 0.25 && rel < 0.75) { hoverNest(c); break; }
+        hoverNest(null);
+        exlist.insertBefore(drag.card, rel <= 0.25 ? c : c.nextSibling);
         cards().forEach((x, k) => { const n = x.querySelector('.ex-num'); if (n) n.textContent = k + 1; });
         break;
       }
     }
+  };
+
+  // Hold the dragged card over the middle of another one to superset them.
+  const NEST_MS = 600;
+  let nestTimer = null, nestOver = null;
+  const hoverNest = (c) => {
+    if (c === nestOver) return;
+    clearTimeout(nestTimer);
+    if (nestOver) nestOver.classList.remove('nest-pending');
+    if (drag && drag.nest && drag.nest !== c) { drag.nest.classList.remove('nest-target'); drag.nest = null; }
+    nestOver = c;
+    if (!c) return;
+    c.classList.add('nest-pending');
+    nestTimer = setTimeout(() => { if (drag && nestOver === c) { drag.nest = c; c.classList.remove('nest-pending'); c.classList.add('nest-target'); } }, NEST_MS);
   };
 
   const autoScroll = () => {
@@ -903,12 +944,23 @@ function bindReorder(exlist) {
     cancelHold();
     if (!drag) return;
     cancelAnimationFrame(raf);
+    clearTimeout(nestTimer);
+    const nest = drag.nest;
+    if (nest) exlist.insertBefore(drag.card, nest.nextSibling);
+    const from = +drag.card.dataset.i, onto = nest ? +nest.dataset.i : null;
     const order = cards().map((c) => +c.dataset.i);
-    const moved = order.some((v, k) => v !== k);
+    let moved = order.some((v, k) => v !== k);
+    nestOver = null;
     drag = null;
+    if (onto !== null) {
+      const a = draft.exercises[onto], b = draft.exercises[from];
+      const g = a.group || 'Z';
+      a.group = g; b.group = g;
+      moved = true;
+    }
     swallowClick = true; setTimeout(() => { swallowClick = false; }, 350);
     if (moved) {
-      draft.exercises = order.map((k) => draft.exercises[k]);
+      draft.exercises = normalizeGroups(order.map((k) => draft.exercises[k]));
       varOpen = null; nameOpen = null;
       saveDraft(true);
     }
@@ -1099,6 +1151,12 @@ function bindSession() {
         e.kind = 'cardio'; e.sets = [];
       }
       swipeOpen = null;
+    } else if (act === 'ssnext') {
+      linkNext(i); swipeOpen = null;
+      saveDraft(true); return renderSession(draft.date, draft.slot);
+    } else if (act === 'ssout') {
+      delete e.group; normalizeGroups(draft.exercises); swipeOpen = null;
+      saveDraft(true); return renderSession(draft.date, draft.slot);
     } else if (act === 'swipeclose') {
       swipeOpen = null;
     } else if (act === 'skip') {
@@ -1107,7 +1165,7 @@ function bindSession() {
       delete e.skipped; swipeOpen = null;
     } else if (act === 'delex') {
       if (!confirm(`Delete ${e.name || 'this exercise'} from this workout? Use Skip if you only want it left out of history.`)) return;
-      draft.exercises.splice(i, 1); swipeOpen = null;
+      draft.exercises.splice(i, 1); swipeOpen = null; normalizeGroups(draft.exercises);
       saveDraft(true); return renderSession(draft.date, draft.slot);
     } else if (act === 'insights') {
       toggleInsights(e); return rerenderCard(i);
@@ -1123,13 +1181,13 @@ function bindSession() {
       e.variation = btn.dataset.v; varOpen = null;
     } else if (act === 'up' && i > 0) {
       [draft.exercises[i - 1], draft.exercises[i]] = [draft.exercises[i], draft.exercises[i - 1]];
-      saveDraft(true); return renderSession(draft.date, draft.slot);
+      normalizeGroups(draft.exercises); saveDraft(true); return renderSession(draft.date, draft.slot);
     } else if (act === 'down' && i < draft.exercises.length - 1) {
       [draft.exercises[i + 1], draft.exercises[i]] = [draft.exercises[i], draft.exercises[i + 1]];
-      saveDraft(true); return renderSession(draft.date, draft.slot);
+      normalizeGroups(draft.exercises); saveDraft(true); return renderSession(draft.date, draft.slot);
     } else if (act === 'del') {
       if (!confirm(`Remove ${e.name || 'this exercise'}?`)) return;
-      draft.exercises.splice(i, 1);
+      draft.exercises.splice(i, 1); normalizeGroups(draft.exercises);
       saveDraft(true); return renderSession(draft.date, draft.slot);
     }
     rerenderCard(i);

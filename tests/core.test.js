@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats, isCardioName } from '../js/core.js?v=4';
+import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats, isCardioName, normalizeGroups, splitGroup, groupLabels } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -46,7 +46,7 @@ eq(last.ex.variation, 'Incline DB', 'last by variation (case-insensitive)');
 const lastBench = h.last('Compound Chest', 'Barbell bench', '2999-01-01');
 eq(topSet(lastBench.ex).w, 225, 'top set bench 225 (0;135;185 ramp ignored)');
 eq(h.variations('Compound Chest').map(v => v.variation).sort(), ['Barbell bench', 'Incline DB'], 'variations listed');
-eq(h.lastAny('Seated low-row').ex.name, 'A1. Seated low-row', 'superset name matches plain name');
+eq([h.lastAny('Seated low-row').ex.name, h.lastAny('Seated low-row').ex.group], ['Seated low-row', 'A'], 'superset label moves into group, name is plain');
 eq(h.lastOfType('Strength: Push', '2999-01-01').type, 'Strength: Push', 'lastOfType matches old "push day" rows');
 
 eq(compareSets({ w: '80', r: '6' }, { w: '75', r: '8' }), 'up', 'heavier = up');
@@ -228,5 +228,25 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   eq(h.records('Stair stepper', '', undefined, '3000-01-01'), null, 'Cardio never counts as strength records');
   const c = cloneStructure({ exercises: [{ name: 'Walk', variation: '', sets: [{ w: '', r: '' }] }, { name: 'Core', variation: 'Cable crunch', sets: [{ w: '90', r: '12' }] }] }, '2999-05-08', 'PM');
   eq(c.exercises.map((e) => e.kind || 'strength'), ['cardio', 'strength'], 'Copy turns an empty Walk into cardio, Core stays strength');
+}
+
+// ---------- supersets ----------
+{
+  const g = (list) => normalizeGroups(list.map((x) => (x ? { name: 'e', group: x } : { name: 'e' }))).map((e) => e.group || '-').join('');
+  eq(g(['', 'Z', 'Z', '', 'Q', 'Q', 'Q']), '-AA-BBB', 'Superset letters run A, B in order');
+  eq(g(['A', '', 'A']), '---', 'Non-touching members are not a superset');
+  eq(g(['A', 'A', '', 'B']), 'AA--', 'Lone member drops out');
+  eq(splitGroup('A1. Seated low-row'), { group: 'A', name: 'Seated low-row' }, 'Split A1. label');
+  const sess = { date: '2999-06-01', slot: 'PM', type: 'Strength: Push', exercises: [
+    { name: 'Dips', variation: '', sets: [{ w: '', r: '10', u: 'bw' }] },
+    { name: 'Tricep pushdown', variation: 'Cable', group: 'A', sets: [{ w: '60', r: '12' }] },
+    { name: 'Cable crunch', variation: '', group: 'A', sets: [{ w: '90', r: '12' }] },
+  ] };
+  const rows = sessionToRows(sess, 'T');
+  eq(rows.slice(1).map((r) => r[5]), ['Dips', 'A1. Tricep pushdown', 'A2. Cable crunch'], 'Sheet stores A1./A2. labels');
+  const back = parseAppRows(rows.map((r) => r.map(String)))[0];
+  eq(back.exercises.map((e) => `${e.group || '-'} ${e.name}`), ['- Dips', 'A Tricep pushdown', 'A Cable crunch'], 'Superset round trip');
+  eq(cloneStructure(back, '2999-06-08', 'PM').exercises.map((e) => e.group || '-').join(''), '-AA', 'Copy keeps supersets');
+  eq(groupLabels(back.exercises), ['', 'A1', 'A2'], 'Labels');
 }
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');

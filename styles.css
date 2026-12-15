@@ -254,3 +254,13 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .cardio-fields input { height: 44px; font-size: 18px; text-align: center; }
 .ex.cardio .ex-head .chip { margin-left: 4px; }
 .small-chip { font-size: 12px; padding: 2px 8px; }
+/* supersets */
+.ex.ss { border-left: 4px solid var(--accent); }
+.ex.ss:not(.ss-last) { margin-bottom: 0; border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; border-bottom-style: dashed; }
+.ex.ss:not(.ss-first) { margin-top: 0; border-top-left-radius: 4px; border-top-right-radius: 4px; }
+.ex.ss-first::before { content: 'Superset ' attr(data-ss) ' · alternate sets'; display: block; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+.ex-num.ss { background: var(--accent); color: #1a0f05; min-width: 30px; }
+#exlist.reordering .ex.ss-first::before { display: none; }
+.ex.nest-pending { border-color: var(--accent); border-style: dashed; }
+.ex.nest-target { border-color: var(--accent); background: #3a2614; box-shadow: inset 0 0 0 2px var(--accent); }
+.ex.nest-target .ex-head::after { content: '⛓ superset'; color: var(--accent); letter-spacing: 0; font-size: 13px; font-weight: 700; }

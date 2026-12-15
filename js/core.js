@@ -117,6 +117,41 @@ export function isCardioName(name) {
 export const isCardio = (e) => !!e && e.kind === 'cardio';
 const num = (v) => { const m = String(v || '').match(/-?\d+(\.\d+)?/); return m ? m[0] : ''; };
 
+// ---------- supersets ----------
+// Same convention as the Training Plan: "A1. Seated low-row", "A2. Rear delts".
+// In the app an exercise carries group: 'A'; neighbours sharing a letter are
+// one superset. The sheet stores the label in front of the name.
+const GROUP_RE = /^([A-Za-z])(\d+)\.\s*(.*)$/;
+export function splitGroup(name) {
+  const m = GROUP_RE.exec((name || '').trim());
+  return m ? { group: m[1].toUpperCase(), name: m[3].trim() } : { group: '', name: (name || '').trim() };
+}
+
+// Keep groups tidy: only touching neighbours share a letter, a lone member
+// drops out, and letters run A, B, C in order down the workout.
+export function normalizeGroups(exercises) {
+  const runs = [];
+  exercises.forEach((e, i) => {
+    const g = e.group || '';
+    if (g && i > 0 && (exercises[i - 1].group || '') === g && runs.length && runs[runs.length - 1].end === i - 1) runs[runs.length - 1].end = i;
+    else if (g) runs.push({ start: i, end: i });
+  });
+  exercises.forEach((e) => { delete e.group; });
+  let letter = 0;
+  for (const r of runs) {
+    if (r.end === r.start) continue;
+    const L = String.fromCharCode(65 + (letter++ % 26));
+    for (let i = r.start; i <= r.end; i++) exercises[i].group = L;
+  }
+  return exercises;
+}
+
+// 'A1', 'A2', ... per exercise, or '' when not in a superset.
+export function groupLabels(exercises) {
+  const n = {};
+  return exercises.map((e) => (e.group ? `${e.group}${(n[e.group] = (n[e.group] || 0) + 1)}` : ''));
+}
+
 export function cleanName(name) {
   return (name || '').trim().replace(/\s+/g, ' ');
 }
@@ -142,8 +177,10 @@ export function parseTrainingPlan(rows) {
         const r = e.r[j] || '';
         if (w || r) sets.push(/^bw$/i.test(w) ? { w: '', r, u: 'bw' } : { w, r });
       }
-      return { name: cleanName(e.name), variation: cleanName(e.variation), sets: splitWarmups(sets), notes: '' };
+      const g = splitGroup(cleanName(e.name));
+      return { name: g.name, variation: cleanName(e.variation), sets: splitWarmups(sets), notes: '', ...(g.group ? { group: g.group } : {}) };
     });
+    normalizeGroups(exercises);
     const am = { slot: 'AM', type: day.am, miles: day.amMiles };
     const pm = { slot: 'PM', type: day.pm, miles: day.pmMiles };
     let owner = null;
@@ -250,7 +287,10 @@ export function parseAppRows(rows) {
     if (!s.type) s.type = cell(r, 2);
     if (!s.location) s.location = cell(r, 12);
     let ex = s.exercises[order - 1];
-    if (!ex) ex = s.exercises[order - 1] = { name, variation: cell(r, 6), notes: '', sets: [], warm: [] };
+    if (!ex) {
+      const g = splitGroup(name);
+      ex = s.exercises[order - 1] = { name: g.name, variation: cell(r, 6), notes: '', sets: [], warm: [], ...(g.group ? { group: g.group } : {}) };
+    }
     if (cell(r, 13).toLowerCase() === 'cardio') {
       ex.kind = 'cardio'; ex.min = num(cell(r, 8)); ex.mi = num(cell(r, 9));
       if (cell(r, 10)) ex.notes = cell(r, 10);
@@ -278,6 +318,7 @@ export function parseAppRows(rows) {
         ...[...e.sets].map((x) => x || { w: '', r: '' }),
       ],
     }));
+    normalizeGroups(s.exercises);
     out.push(s);
   }
   return sortSessions(out);
@@ -292,10 +333,12 @@ export function sessionToRows(s, stamp = new Date().toISOString()) {
   const base = [s.date, s.slot, s.type || ''];
   const loc = isLiftType(s.type) ? (s.location || DEFAULT_LOCATION) : (s.location || '');
   const rows = [[...base, toCell(s.miles), '', '', '', '', '', '', s.notes || '', stamp, loc, '', s.done ? true : '']];
+  const labels = groupLabels(s.exercises);
+  const nameOf = (e, i) => (labels[i] ? `${labels[i]}. ${cleanName(e.name)}` : cleanName(e.name));
   s.exercises.forEach((e, i) => {
     if (isCardio(e)) {
       rows.push([
-        ...base, '', i + 1, cleanName(e.name), cleanName(e.variation),
+        ...base, '', i + 1, nameOf(e, i), cleanName(e.variation),
         'Cardio', e.min ? `${e.min} min` : '', e.mi ? `${e.mi} mi` : '',
         e.notes || '', stamp, loc, 'Cardio', '', e.skipped ? true : '',
       ]);
@@ -306,7 +349,7 @@ export function sessionToRows(s, stamp = new Date().toISOString()) {
     sets.forEach((st, j) => {
       const label = !st ? '' : st.wu ? `W${++wn}` : ++sn;
       rows.push([
-        ...base, '', i + 1, cleanName(e.name), cleanName(e.variation),
+        ...base, '', i + 1, nameOf(e, i), cleanName(e.variation),
         label, st ? toCell(st.w) : '', st ? toCell(st.r) : '',
         j === 0 ? e.notes || '' : '', stamp, loc,
         st ? ({ kg: 'kg', bw: 'BW' }[unitOf(st)] || 'lb') : '',
@@ -608,11 +651,13 @@ export function cloneStructure(src, date, slot, type, location) {
     done: false,
     miles: '',
     notes: '',
-    exercises: src.exercises
+    exercises: normalizeGroups(src.exercises
       .filter((e) => cleanName(e.name))
       .map((e) => (isCardio(e) || (isCardioName(e.name) && !hasData(e)) ? {
         name: cleanName(e.name), variation: cleanName(e.variation), notes: '', kind: 'cardio', min: '', mi: '', sets: [],
+        ...(e.group ? { group: e.group } : {}),
       } : {
+        ...(e.group ? { group: e.group } : {}),
         name: cleanName(e.name),
         variation: cleanName(e.variation),
         notes: '',
@@ -623,7 +668,7 @@ export function cloneStructure(src, date, slot, type, location) {
             return { w: '', r: '', ...(u !== 'lb' ? { u } : {}) };
           }),
         ],
-      })),
+      }))),
   };
 }
 

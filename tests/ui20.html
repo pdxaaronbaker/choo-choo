@@ -1,0 +1,58 @@
+<!doctype html><meta charset="utf-8"><title>ui test 20</title>
+<style>body{margin:0}iframe{width:390px;height:844px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Supersets: button in Plan mode, hold-over in drag to nest, unlink.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const shot = location.search.includes('shot');
+(async () => {
+  localStorage.clear();
+  const t = new Date(); t.setDate(t.getDate() + 2); const day = iso(t);
+  f.src = `../index.html?demo=1#/new/${day}/AM/Strength%3A%20Push`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const txt = (el) => el ? el.textContent.trim().replace(/\s+/g, ' ') : '(none)';
+  const badges = () => qa('.ex').map((c) => txt(c.querySelector('.ex-num')) + ' ' + txt(c.querySelector('.ex-title, .ex-name-btn')).replace('▾', '')).join(' | ');
+  const mouse = (type, el, y, target = el) => { const r = el.getBoundingClientRect(); target.dispatchEvent(new W.MouseEvent(type, { bubbles: true, button: 0, clientX: r.left + 40, clientY: y ?? r.top + r.height / 2 })); };
+  try {
+    q('[data-copy]').click(); await wait(400);
+    W.location.hash = W.location.hash.replace(/\/(plan|log)$/, '') + '/plan'; await wait(400);
+    // Plan mode button: superset Tricep extension (#4) with Chest flye (#5)
+    qa('.ex')[3].querySelector('[data-act="ssnext"]').click(); await wait(300);
+    log('after button: ' + badges());
+    log('header label: ' + W.getComputedStyle(qa('.ex')[3], '::before').content);
+    // Workout mode: hold Core (#7) and hold it over Overhead press (#2)
+    D().querySelector('[data-mode="log"]').click(); await wait(400);
+    const h = qa('.ex-head')[6];
+    mouse('mousedown', h); await wait(500);
+    const target = qa('.ex')[1];
+    const r = target.getBoundingClientRect();
+    mouse('mousemove', h, r.top + r.height / 2, W); await wait(200);
+    log('pending: ' + target.classList.contains('nest-pending'));
+    mouse('mousemove', h, r.top + r.height / 2 + 1, W); await wait(700);
+    log('nest target: ' + target.classList.contains('nest-target'));
+    if (shot) return;
+    mouse('mouseup', h, undefined, W); await wait(400);
+    log('after nest: ' + badges());
+    const saved = JSON.parse(localStorage.getItem('cc.app')).find((x) => x.date === day);
+    log('saved groups: ' + saved.exercises.map((e) => e.group || '-').join(''));
+    // quick drag over edge still just reorders
+    const h2 = qa('.ex-head')[0];
+    mouse('mousedown', h2); await wait(500);
+    const t2 = qa('.ex')[qa('.ex').length - 1], r2 = t2.getBoundingClientRect();
+    mouse('mousemove', h2, r2.bottom - 2, W); await wait(100);
+    mouse('mouseup', h2, undefined, W); await wait(400);
+    log('edge drag reorders only: ' + badges());
+    // unlink via swipe menu button on A2
+    const a2 = qa('.ex').find((c) => txt(c.querySelector('.ex-num')) === 'A2');
+    const hh = a2.querySelector('.ex-head'), rr = hh.getBoundingClientRect();
+    const ev = (type, x) => (type === 'mousedown' ? hh : W).dispatchEvent(new W.MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: rr.top + rr.height / 2 }));
+    ev('mousedown', rr.right - 40); for (let k = 1; k <= 5; k++) { ev('mousemove', rr.right - 40 - 24 * k); await wait(20); } ev('mouseup', rr.right - 160); await wait(450);
+    q('.ex.swiped [data-act="ssout"]').click(); await wait(300);
+    log('after unlink: ' + badges());
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>
