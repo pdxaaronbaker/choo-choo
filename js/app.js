@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
-  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js?v=20';
-import { auth } from './google.js?v=20';
-import { Store } from './store.js?v=20';
+  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus,
+} from './core.js?v=21';
+import { auth } from './google.js?v=21';
+import { Store } from './store.js?v=21';
 
 // ---------- setup ----------
 
@@ -539,6 +539,7 @@ function exerciseCard(e, i) {
       ${ref ? '<button class="btn small" data-act="fillall">Copy last</button>' : ''}
     </div>
     <div class="summary">${summaryLine(e, ref)}</div>
+    <div class="po-slot">${overloadBar(e, ref)}</div>
     ${e.notes ? `<div class="small muted">${esc(e.notes)}</div>` : ''}
   </div>`;
 }
@@ -674,6 +675,23 @@ function variationPicker(e, i) {
     </div></div>`;
 }
 
+// Bottom of each exercise card: turns green once progressive overload is
+// reached vs last time (working sets only, see overloadStatus in core.js).
+function overloadBar(e, ref) {
+  if (!e.name || !ref) return '';
+  const st = overloadStatus(e, ref.ex);
+  if (st.state === 'none') return '';
+  const n = st.last.length;
+  const goal = `Goal: beat one set (more weight or 1 more rep) or do ${n + 1} sets`;
+  const body = {
+    reached: `✓ Progressive overload: ${esc(st.reasons.join(' · '))}`,
+    ontrack: `On track: ${esc(st.reasons.join(' · '))}. ${st.left} more set${st.left > 1 ? 's' : ''} to match last time`,
+    pending: `Progressive overload · ${goal}`,
+    missed: st.volumeDrop ? `Not yet: ${esc(st.reasons.join(' · '))}, but total volume is down ${st.volumeDrop}%` : `Not yet · ${goal}`,
+  }[st.state];
+  return `<div class="po ${st.state}">${body}</div>`;
+}
+
 function summaryLine(e, ref) {
   if (!hasData(e) || !ref) return '';
   const a = topSet(e), b = topSet(ref.ex);
@@ -738,6 +756,7 @@ function bindSession() {
       ind.innerHTML = indText(cmp, pr);
       row.classList.toggle('up', cmp === 'up');
       card.querySelector('.summary').innerHTML = summaryLine(e, ref);
+      const po = card.querySelector('.po-slot'); if (po) po.innerHTML = overloadBar(e, ref);
     }
     saveDraft();
   });

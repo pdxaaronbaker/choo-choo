@@ -597,3 +597,41 @@ export function sessionDiff(s, ref) {
   for (const [k, r] of refMap) if (!seen.has(k)) out.push(`− ${cleanName(r.name).replace(/^[A-Za-z]\d+\.\s*/, '')}`);
   return out;
 }
+
+// ---------- progressive overload ----------
+// Working sets only (warm-ups never count). Compared with the last time on
+// this exercise and setup. Reached when every set from last time is logged
+// (or more) and at least one of these is true:
+//   heavier:  a set used more weight, with no more than 2 fewer reps
+//   reps:     a set did more reps at the same weight
+//   sets:     more working sets than last time
+// Guard: total working volume can't drop more than 10%, so one heavy single
+// followed by a collapse doesn't count.
+export const PO_REP_SLACK = 2;
+export const PO_VOLUME_FLOOR = 0.9;
+
+const loggedSet = (s) => { const p = bestPair(s); return p && !isNaN(p.r) && p.r > 0 ? p : null; };
+
+export function overloadStatus(cur, prev) {
+  const B = prev ? working(prev).map(loggedSet).filter(Boolean) : [];
+  if (!B.length) return { state: 'none' };
+  const A = working(cur).map(loggedSet).filter(Boolean);
+  const heavier = [], moreReps = [];
+  for (let i = 0; i < Math.min(A.length, B.length); i++) {
+    const a = A[i], b = B[i], aw = a.w || 0, bw = b.w || 0;
+    if (aw > bw + 0.01 && a.r >= b.r - PO_REP_SLACK) heavier.push(i + 1);
+    else if (Math.abs(aw - bw) <= 0.01 && a.r > b.r) moreReps.push(i + 1);
+  }
+  const extra = Math.max(0, A.length - B.length);
+  const reasons = [];
+  if (heavier.length) reasons.push(`heavier on set${heavier.length > 1 ? 's' : ''} ${heavier.join(', ')}`);
+  if (moreReps.length) reasons.push(`more reps on set${moreReps.length > 1 ? 's' : ''} ${moreReps.join(', ')}`);
+  if (extra) reasons.push(`+${extra} set${extra > 1 ? 's' : ''}`);
+  const vol = (L) => L.reduce((t, p) => t + (p.w || 0) * p.r, 0);
+  const va = vol(A), vb = vol(B);
+  const left = Math.max(0, B.length - A.length);
+  if (left) return { state: reasons.length ? 'ontrack' : 'pending', reasons, left, last: B };
+  if (!reasons.length) return { state: 'missed', reasons, last: B };
+  if (vb > 0 && va < vb * PO_VOLUME_FLOOR) return { state: 'missed', reasons, volumeDrop: Math.round((1 - va / vb) * 100), last: B };
+  return { state: 'reached', reasons, last: B };
+}

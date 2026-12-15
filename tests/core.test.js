@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey } from '../js/core.js?v=4';
+import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -134,5 +134,24 @@ const doneRows = sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', d
 eq([doneRows[0].length, doneRows[0][14]], [15, true], 'Completed column on session row');
 eq(parseAppRows(doneRows.map(r => r.map(String)))[0].done, true, 'Completed round trip');
 eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', exercises: [] }, 'T').map(r => r.map(String)))[0].done, false, 'not completed by default');
+
+
+// ---------- progressive overload ----------
+{
+  const ex = (sets) => ({ name: 'Incline', variation: 'DB', sets: sets.map(([w, r, wu]) => ({ w: String(w), r: String(r), ...(wu ? { wu: true } : {}) })) });
+  const last = ex([[60, 12, 1], [70, 10], [75, 8], [75, 7], [75, 6]]);
+  const st = (cur) => overloadStatus(ex(cur), last).state;
+  eq(st([[70, 10], [75, 8], [75, 7], [75, 6]]), 'missed', 'PO: same as last = missed');
+  eq(st([[70, 10], [75, 9], [75, 7], [75, 6]]), 'reached', 'PO: one more rep = reached');
+  eq(st([[75, 9], [80, 7], [75, 7], [75, 6]]), 'reached', 'PO: heavier on 2 sets = reached');
+  eq(st([[70, 10], [75, 8], [75, 7], [75, 6], [75, 5]]), 'reached', 'PO: extra set = reached');
+  eq(st([[65, 12, 1], [70, 10], [75, 8], [75, 7], [75, 6]]), 'missed', 'PO: warm-up heavier does not count');
+  eq(st([[80, 7], [75, 8], [75, 7], [75, 6]]), 'missed', 'PO: heavier but 3 fewer reps = no');
+  eq(st([[80, 9], [75, 4], [75, 3], [75, 3]]), 'missed', 'PO: heavy first set then big drop = missed (volume)');
+  eq(st([[75, 10]]), 'ontrack', 'PO: partial with gain = ontrack');
+  eq(st([[70, 10]]), 'pending', 'PO: partial no gain = pending');
+  eq(overloadStatus(ex([[70, 10]]), null).state, 'none', 'PO: no history = none');
+  eq(overloadStatus(ex([[75, 9], [80, 7], [75, 7], [75, 6], [70, 8]]), last).reasons.join(' | '), 'heavier on sets 1, 2 | +1 set', 'PO: reasons');
+}
 
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');
