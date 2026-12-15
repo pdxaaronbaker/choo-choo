@@ -96,6 +96,19 @@ export function varKey(v) {
   return (v || '').trim().toLowerCase().replace(/\s+/g, ' ')
     .split(' ').map((w) => SHORTHAND[w] || w).join(' ');
 }
+// Same lift under different names: "Incline Press / DB", "Incline chest
+// press / DB" and "Compound Chest / Incline Dumbbell press" all become
+// "dumbbell incline". Name and variation are pooled, filler words dropped.
+const MOVE_FILLER = new Set(['compound', 'chest', 'press', 'the', 'and', 'with', 'focus', 'a', 'of', 'on']);
+export function movementKey(name, variation) {
+  const words = `${name || ''} ${variation || ''}`.toLowerCase()
+    .replace(/^[a-z]\d+\.\s*/, '').replace(/[^a-z0-9+ ]+/g, ' ').split(/\s+/).filter(Boolean)
+    .flatMap((w) => (SHORTHAND[w] || w).split(' '))
+    .map((w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w))
+    .filter((w) => !MOVE_FILLER.has(w));
+  return [...new Set(words)].sort().join(' ');
+}
+
 export function cleanName(name) {
   return (name || '').trim().replace(/\s+/g, ' ');
 }
@@ -465,17 +478,32 @@ export class History {
     return [...m.values()];
   }
 
+  // Heaviest working set ever on this lift (any of its names).
   best(name, variation, location, before) {
-    const v = variation == null ? null : varKey(variation);
+    const rec = this.records(name, variation, location, before);
+    if (!rec) return null;
+    const t = rec.reduce((m, x) => (x.w > m.w || (x.w === m.w && x.r > m.r) ? x : m), rec[0]);
+    return { top: { w: t.w, r: t.r, raw: t.raw, u: t.u, bw: t.bw }, date: t.date };
+  }
+
+  // Every working set ever logged for this lift (any of its names), for PRs.
+  // Machines only count at the same gym; free weights count anywhere.
+  records(name, variation, location, before) {
+    const mk = movementKey(name, variation);
     const checkLoc = location !== undefined && !isPortable(variation);
-    let best = null;
-    for (const it of this.entries(name, before)) {
-      if (v !== null && varKey(it.ex.variation) !== v) continue;
-      if (checkLoc && History.loc(it.session) !== locKey(location)) continue;
-      const t = topSet(it.ex);
-      if (t && !isNaN(t.w) && (!best || t.w > best.top.w || (t.w === best.top.w && t.r > best.top.r))) best = { top: t, date: it.session.date };
+    const sets = [];
+    for (const s of this.sessions) {
+      if (before && s.date >= before) continue;
+      if (checkLoc && History.loc(s) !== locKey(location)) continue;
+      for (const e of s.exercises) {
+        if (movementKey(e.name, e.variation) !== mk) continue;
+        for (const st of working(e)) for (const p of pairs(st)) {
+          if (isNaN(p.r) || !(p.r > 0) || isNaN(p.w)) continue;
+          sets.push({ w: p.w || 0, r: p.r, u: p.u, raw: p.raw, bw: p.bw, date: s.date });
+        }
+      }
     }
-    return best;
+    return sets.length ? sets : null;
   }
 
   lastOfType(type, before) {
@@ -634,4 +662,22 @@ export function overloadStatus(cur, prev) {
   if (!reasons.length) return { state: 'missed', reasons, last: B };
   if (vb > 0 && va < vb * PO_VOLUME_FLOOR) return { state: 'missed', reasons, volumeDrop: Math.round((1 - va / vb) * 100), last: B };
   return { state: 'reached', reasons, last: B };
+}
+
+// PR against all history (not just last time). Either:
+//   weight: heavier than any working set ever on this lift
+//   reps:   more reps than ever at this weight or heavier
+// Returns null when it isn't a PR, or when there's no history to beat.
+export function prOf(set, records) {
+  if (!records || !set || set.wu) return null;
+  if (!String(set.r || '').trim()) return null;
+  const p = bestPair(set);
+  if (!p || isNaN(p.r) || !(p.r > 0) || isNaN(p.w)) return null;
+  const w = p.w || 0;
+  const heaviest = records.reduce((m, x) => (x.w > m.w ? x : m), records[0]);
+  if (w > heaviest.w + 0.01) return { kind: 'weight', prev: heaviest };
+  const atOrAbove = records.filter((x) => x.w >= w - 0.01);
+  const most = atOrAbove.reduce((m, x) => (!m || x.r > m.r ? x : m), null);
+  if (most && p.r > most.r) return { kind: 'reps', prev: most };
+  return null;
 }

@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
-  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus,
-} from './core.js?v=24';
-import { auth } from './google.js?v=24';
-import { Store } from './store.js?v=24';
+  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey,
+} from './core.js?v=25';
+import { auth } from './google.js?v=25';
+import { Store } from './store.js?v=25';
 
 // ---------- setup ----------
 
@@ -506,12 +506,12 @@ function exerciseCard(e, i) {
     </div>`;
   }
 
-  const best = e.name ? store.history.best(e.name, e.variation, curLoc(), draft.date) : null;
+  const rec = e.name ? store.history.records(e.name, e.variation, curLoc(), draft.date) : null;
   const rowHtml = (s, j) => {
     const p = prevSet(e, j, ref);
     const label = s.wu ? `W${kindIndex(e, j) + 1}` : `${kindIndex(e, j) + 1}`;
     const cmp = s.wu ? null : compareSets(s, p);
-    const pr = !s.wu && isPR(s, best);
+    const pr = !!prOf(s, rec);
     const u = unitOf(s);
     const pw = p ? (unitOf(p) === 'bw' ? (p.w && !/^bw$/i.test(p.w) ? p.w : '') : p.w) : '';
     return `<div class="set-row ${s.wu ? 'wu' : ''} ${cmp === 'up' ? 'up' : ''}" data-j="${j}">
@@ -538,7 +538,7 @@ function exerciseCard(e, i) {
       ${working(e).length > 1 ? '<button class="btn small" data-act="setminus">− Set</button>' : ''}
       ${ref ? '<button class="btn small" data-act="fillall">Copy last</button>' : ''}
     </div>
-    <div class="summary">${summaryLine(e, ref)}</div>
+    <div class="summary">${summaryLine(e, ref)}${prNotes(e)}</div>
     <div class="po-slot">${overloadBar(e, ref)}</div>
     ${e.notes ? `<div class="small muted">${esc(e.notes)}</div>` : ''}
   </div>`;
@@ -560,12 +560,6 @@ function prevSet(e, j, ref) {
 }
 
 // Beats the best working set ever logged on this setup (before today).
-function isPR(s, best) {
-  if (!best || !String(s.w).trim() || !String(s.r).trim()) return false;
-  const p = topSet({ sets: [s] });
-  if (!p) return false;
-  return (p.w || 0) > (best.top.w || 0) || ((p.w || 0) === (best.top.w || 0) && (p.r || 0) > (best.top.r || 0));
-}
 
 function indText(cmp, pr) {
   if (pr) return '<span class="pr">PR</span>';
@@ -690,6 +684,23 @@ function overloadBar(e, ref) {
     missed: st.volumeDrop ? `Not yet: ${esc(st.reasons.join(' · '))}, but total volume is down ${st.volumeDrop}%` : `Not yet · ${goal}`,
   }[st.state];
   return `<div class="po ${st.state}">${body}</div>`;
+}
+
+// One line per PR set, saying what record it beat.
+function prNotes(e) {
+  if (!e.name) return '';
+  const rec = store.history.records(e.name, e.variation, curLoc(), draft.date);
+  if (!rec) return '';
+  const lines = [];
+  working(e).forEach((s, k) => {
+    const pr = prOf(s, rec);
+    if (!pr) return;
+    const was = `${fmtTop(pr.prev)}, ${niceShort(pr.prev.date)}`;
+    lines.push(pr.kind === 'weight'
+      ? `<div class="pr-note"><span class="pr">PR</span> Set ${k + 1}: heaviest ever (was ${esc(was)})</div>`
+      : `<div class="pr-note"><span class="pr">PR</span> Set ${k + 1}: most reps at this weight (was ${esc(was)})</div>`);
+  });
+  return lines.join('');
 }
 
 function summaryLine(e, ref) {
@@ -848,12 +859,12 @@ function bindSession() {
       const { ref } = prevFor(e);
       const s = e.sets[j];
       const cmp = s.wu ? null : compareSets(s, prevSet(e, j, ref));
-      const pr = !s.wu && isPR(s, e.name ? store.history.best(e.name, e.variation, curLoc(), draft.date) : null);
+      const pr = !!prOf(s, e.name ? store.history.records(e.name, e.variation, curLoc(), draft.date) : null);
       const ind = row.querySelector('.ind');
       ind.className = 'ind ' + (cmp || '');
       ind.innerHTML = indText(cmp, pr);
       row.classList.toggle('up', cmp === 'up');
-      card.querySelector('.summary').innerHTML = summaryLine(e, ref);
+      card.querySelector('.summary').innerHTML = summaryLine(e, ref) + prNotes(e);
       const po = card.querySelector('.po-slot'); if (po) po.innerHTML = overloadBar(e, ref);
     }
     saveDraft();

@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus } from '../js/core.js?v=4';
+import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -154,4 +154,28 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   eq(overloadStatus(ex([[75, 9], [80, 7], [75, 7], [75, 6], [70, 8]]), last).reasons.join(' | '), 'heavier on sets 1, 2 | +1 set', 'PO: reasons');
 }
 
+
+// ---------- historical PRs ----------
+{
+  const S = (date, name, variation, sets) => ({ date, slot: 'AM', type: 'Push', exercises: [{ name, variation, sets: sets.map(([w, r, wu]) => ({ w: String(w), r: String(r), ...(wu ? { wu: true } : {}) })) }] });
+  const h = new History([
+    S('2026-02-25', 'Incline Press', 'DB', [[65, 10], [75, 10], [85, 6]]),
+    S('2026-10-22', 'Compound Chest', 'Incline Dumbbell press', [[75, 12], [80, 7]]),
+    S('2026-12-08', 'Compound Chest', 'Incline DB', [[95, 20, 1], [70, 10], [75, 8]]),
+  ]);
+  const rec = h.records('Compound Chest', 'Incline DB', undefined, '2026-12-15');
+  const pr = (w, r) => (prOf({ w: String(w), r: String(r) }, rec) || {}).kind || 'no';
+  eq(movementKey('Incline Press', 'DB'), movementKey('Compound Chest', 'Incline Dumbbell press'), 'PR: same lift under different names');
+  eq(movementKey('Tricep extension', 'Incline DB') === movementKey('Compound Chest', 'Incline DB'), false, 'PR: different lift stays separate');
+  eq(pr(75, 10), 'no', 'PR: 75x10 not a PR when 75x12 exists');
+  eq(pr(75, 13), 'reps', 'PR: rep PR at 75');
+  eq(pr(80, 8), 'reps', 'PR: rep PR at 80');
+  eq(pr(85, 6), 'no', 'PR: ties are not PRs');
+  eq(pr(90, 1), 'weight', 'PR: heaviest ever');
+  eq(pr(70, 12), 'no', 'PR: lighter weight, fewer reps than heavier set');
+  eq(pr(95, 5), 'weight', 'PR: warm-up sets never count as records');
+  eq(prOf({ w: '90', r: '5', wu: true }, rec), null, 'PR: warm-up sets are never PRs');
+  eq(prOf({ w: '90', r: '5' }, null), null, 'PR: no history, no PR');
+  eq(h.best('Compound Chest', 'Incline DB', undefined, '2026-12-15').top.w, 85, 'Best uses all names of the lift');
+}
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');
