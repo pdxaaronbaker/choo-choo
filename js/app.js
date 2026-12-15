@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js?v=10';
-import { auth } from './google.js?v=10';
-import { Store } from './store.js?v=10';
+} from './core.js?v=11';
+import { auth } from './google.js?v=11';
+import { Store } from './store.js?v=11';
 
 // ---------- setup ----------
 
@@ -163,8 +163,8 @@ function renderWeek(anchor) {
     html += `<a class="day-row ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}" href="#/day/${d}">
       <div class="day-date"><span>${DOW[toDate(d).getDay()]}</span><b>${toDate(d).getDate()}</b></div>
       <div class="day-body">${shown.length ? shown.map((s) => `
-        <div class="sess-line"><span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(displayType(s.type) || 'Workout')}</span>
-        <span class="muted small">${[s.exercises.length ? `${s.exercises.length} ex${s.exercises.some(hasData) ? '' : ' · planned'}` : '', s.miles ? `${esc(s.miles)} mi` : '', s.source === 'sheet' ? 'sheet' : ''].filter(Boolean).join(' · ')}</span></div>`).join('') : '<span class="muted small">Nothing planned</span>'}
+        <div class="sess-line ${s.done ? 'is-done' : ''}">${doneBox(s)}<span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(displayType(s.type) || 'Workout')}</span>
+        <span class="muted small">${s.done ? '<b class="done-note">Workout completed</b>' : [s.exercises.length ? `${s.exercises.length} ex${s.exercises.some(hasData) ? '' : ' · planned'}` : '', s.miles ? `${esc(s.miles)} mi` : '', s.source === 'sheet' ? 'sheet' : ''].filter(Boolean).join(' · ')}</span></div>`).join('') : '<span class="muted small">Nothing planned</span>'}
       </div>${workoutButton(d, shown)}</a>`;
   }
   html += '</div>';
@@ -203,11 +203,26 @@ function renderMonth(ym) {
 // Right-side button on a week row: straight into workout mode for a lifting
 // session you've set up, or "Start" for a lifting day planned in the sheet.
 function workoutButton(d, shown) {
-  const app = shown.find((x) => x.source === 'app' && isLiftType(x.type) && x.exercises.length);
-  if (app) return `<button class="btn small go-btn" data-go="#/s/${d}/${app.slot}/log">Workout</button>`;
-  const planned = shown.find((x) => isLiftType(x.type) && !x.exercises.some(hasData) && d >= todayISO());
-  if (planned) return `<button class="btn small go-btn ghostish" data-go="#/new/${d}/${planned.slot}/${encodeURIComponent(displayType(planned.type))}">Start</button>`;
+  const app = shown.find((x) => x.source === 'app' && isLiftType(x.type) && x.exercises.length && !x.done);
+  if (app) return `<button class="btn small go-btn" data-go="#/s/${d}/${app.slot}/log">Start Workout</button>`;
+  const planned = shown.find((x) => isLiftType(x.type) && !x.done && !x.exercises.length && d >= todayISO());
+  if (planned) return `<button class="btn small go-btn ghostish" data-go="#/new/${d}/${planned.slot}/${encodeURIComponent(displayType(planned.type))}">Plan</button>`;
   return '';
+}
+
+// Completion checkbox: works on app sessions and Training Plan entries alike
+// (a Training Plan entry is copied into the app tab with the flag).
+function doneBox(s) {
+  return `<button class="check ${s.done ? 'on' : ''}" data-done="${s.date}|${s.slot}" aria-label="${s.done ? 'Mark not complete' : 'Mark complete'}">${s.done ? '✓' : ''}</button>`;
+}
+
+function toggleDone(key) {
+  const [date, slot] = key.split('|');
+  const cur = store.get(key) || store.sheetSessions.find((x) => x.date === date && x.slot === slot);
+  if (!cur) return;
+  const copy = JSON.parse(JSON.stringify(cur));
+  copy.done = !cur.done;
+  store.upsert(copy);
 }
 
 function weekMilesPill(start) {
@@ -246,7 +261,8 @@ function sessionBlock(s) {
   if (editing === 'type') onTypePick = (t) => patchSession(key, { type: t });
   return `<div class="card">
     <div class="card-head">
-      <span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(displayType(s.type) || 'Workout')}</span>
+      ${doneBox(s)}<span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(displayType(s.type) || 'Workout')}</span>
+      ${s.done ? '<b class="small done-note">Completed</b>' : ''}
       ${s.miles ? `<span class="small"><b>${esc(s.miles)}</b> mi</span>` : ''}
       ${isLiftType(s.type) && !isHome(sessionLoc(s)) ? `<span class="small loc">@ ${esc(sessionLoc(s))}</span>` : ''}
       <span class="muted small src">${editable ? 'App' : 'Training Plan'}</span>
@@ -409,7 +425,9 @@ function renderSession(date, slot, forceMode) {
       <div class="inline"><label class="lbl">Miles</label><input id="sMiles" inputmode="decimal" value="${esc(draft.miles)}"></div>
       <label class="lbl">Notes</label><textarea id="sNotes" rows="2">${esc(draft.notes)}</textarea>
     </div>
-    <button class="btn primary big" id="done">Done</button>
+    ${draft.done
+      ? '<div class="done-banner">✓ Workout completed <button class="btn small link" id="undoDone">Mark not complete</button></div><button class="btn primary big" id="done">Save and close</button>'
+      : '<button class="btn primary big complete-btn" id="complete">✓ Complete workout</button><button class="btn block" id="done">Save and close</button>'}
     <button class="btn danger block" id="delSession">Delete session</button>
     <datalist id="dl-ex">${store.history.exerciseNames().map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`;
   bindSession();
@@ -742,6 +760,19 @@ function bindSession() {
     store.sync();
     goBack(`#/week/${draft.date}`);
   };
+  const complete = document.getElementById('complete');
+  if (complete) complete.onclick = () => {
+    draft.done = true;
+    saveDraft(true);
+    store.sync();
+    goBack(`#/week/${draft.date}`);
+  };
+  const undo = document.getElementById('undoDone');
+  if (undo) undo.onclick = () => {
+    draft.done = false;
+    saveDraft(true);
+    renderSession(draft.date, draft.slot);
+  };
   document.getElementById('delSession').onclick = () => {
     if (!confirm('Delete this session from the Claude Testing tab?')) return;
     clearTimeout(saveT);
@@ -810,6 +841,8 @@ function renderSettings() {
 // ---------- global click handling ----------
 
 document.addEventListener('click', (ev) => {
+  const dn = ev.target.closest('[data-done]');
+  if (dn) { ev.preventDefault(); ev.stopPropagation(); toggleDone(dn.dataset.done); if (route().name === 'day') renderDay(route().args[0]); return; }
   const bk = ev.target.closest('[data-back]');
   if (bk) { ev.preventDefault(); goBack(bk.dataset.back); return; }
   const g = ev.target.closest('[data-go]');

@@ -12,7 +12,7 @@ const MONTHS = {
 const NON_LIFT = ['surf', 'run', 'rest', 'walk', 'sauna', 'hike', 'swim', 'yoga', 'bike', 'golf', 'off', 'travel'];
 
 export const SET_COLS = 5; // Training Plan has Set 1..Set 5 (columns G..K)
-export const APP_HEADER = ['Date', 'Session', 'Workout Type', 'Miles', 'Order', 'Exercise', 'Variation', 'Set', 'Weight', 'Reps', 'Notes', 'Updated', 'Location', 'Unit'];
+export const APP_HEADER = ['Date', 'Session', 'Workout Type', 'Miles', 'Order', 'Exercise', 'Variation', 'Set', 'Weight', 'Reps', 'Notes', 'Updated', 'Location', 'Unit', 'Completed'];
 
 const pad = (n) => String(n).padStart(2, '0');
 const cell = (row, i) => (row && row[i] != null ? String(row[i]).trim() : '');
@@ -223,6 +223,7 @@ export function parseAppRows(rows) {
       s.miles = cell(r, 3);
       s.notes = cell(r, 10);
       s.location = cell(r, 12);
+      s.done = /^true$/i.test(cell(r, 14));
       continue;
     }
     if (!s.type) s.type = cell(r, 2);
@@ -262,7 +263,7 @@ const toCell = (v) => {
 export function sessionToRows(s, stamp = new Date().toISOString()) {
   const base = [s.date, s.slot, s.type || ''];
   const loc = isLiftType(s.type) ? (s.location || DEFAULT_LOCATION) : (s.location || '');
-  const rows = [[...base, toCell(s.miles), '', '', '', '', '', '', s.notes || '', stamp, loc]];
+  const rows = [[...base, toCell(s.miles), '', '', '', '', '', '', s.notes || '', stamp, loc, '', s.done ? true : '']];
   s.exercises.forEach((e, i) => {
     const sets = e.sets.length ? e.sets : [null];
     let wn = 0, sn = 0;
@@ -535,6 +536,7 @@ export function cloneStructure(src, date, slot, type, location) {
     slot,
     type: type || src.type,
     location: location || '',
+    done: false,
     miles: '',
     notes: '',
     exercises: src.exercises

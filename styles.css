@@ -134,7 +134,7 @@ main { padding: 12px 12px calc(80px + var(--safe-bot)); max-width: 640px; margin
 .plan-row .lbl { margin: 0; }
 .spacer { flex: 1; }
 
-.set-head, .set-row { display: grid; grid-template-columns: 24px 1.25fr 0.95fr 0.8fr 0.75fr 20px; gap: 5px; align-items: center; }
+.set-head, .set-row { display: grid; grid-template-columns: 24px 1.3fr 1fr 46px 0.8fr 20px; gap: 5px; align-items: center; }
 .set-head { color: var(--muted); font-size: 11px; margin-top: 6px; }
 .set-row { margin: 5px 0; }
 .set-n { color: var(--muted); text-align: center; font-weight: 700; }
@@ -180,7 +180,7 @@ select.older { width: 100%; background: var(--card2); color: var(--text); border
 .cell .x { display: none; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; border: none; background: #4a5160; color: #fff; font-size: 15px; line-height: 22px; padding: 0; }
 .cell:focus-within input:not(:placeholder-shown) + .x { display: block; }
 .cell:focus-within input { padding-right: 24px; }
-select.unit { width: 100%; background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 2px; font-size: 14px; text-align: center; -webkit-appearance: none; appearance: none; }
+select.unit { width: 100%; background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 0 2px; font-size: 14px; text-align: center; text-align-last: center; -webkit-appearance: none; appearance: none; }
 .set-row.up select.unit { border-color: var(--up); color: var(--up); }
 .prev { font-size: 12px; }
 .var-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 16px; text-align: left; }
@@ -189,3 +189,12 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .var-opt.sel { border-color: var(--accent); }
 .add-var input { padding: 8px 10px; }
 .small-chips .chip { font-size: 13px; padding: 5px 10px; }
+
+/* one height for every box in a set row */
+.set-row input, .set-row select.unit, .set-row .prev { height: 44px; box-sizing: border-box; }
+.check { flex: none; width: 26px; height: 26px; border-radius: 7px; border: 2px solid var(--muted); background: transparent; color: #0d1a12; font-weight: 900; font-size: 16px; line-height: 20px; padding: 0; }
+.check.on { background: var(--up); border-color: var(--up); }
+.done-note { color: var(--up); }
+.sess-line.is-done .chip { opacity: 0.7; }
+.complete-btn { background: var(--up); border-color: var(--up); color: #0d1a12; }
+.done-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(62, 207, 142, 0.14); color: var(--up); font-weight: 700; border-radius: 12px; padding: 10px 12px; margin: 10px 0; }

@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><title>ui test 6</title>
+<style>body{margin:0}iframe{width:390px;height:1100px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Completion checkbox and button labels (demo mode).
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const stop = parseInt(new URLSearchParams(location.search).get('stop') || '99', 10);
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+(async () => {
+  localStorage.clear();
+  const t = new Date(); const d1 = new Date(t); d1.setDate(t.getDate() + 1); const d2 = new Date(t); d2.setDate(t.getDate() + 2);
+  f.src = `../index.html?demo=1#/new/${iso(d1)}/PM/Strength%3A%20Push`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const txt = (el) => el.textContent.trim().replace(/\s+/g, ' ');
+  try {
+    q('[data-copy]').click(); await wait(300);
+    W.location.hash = `#/new/${iso(d2)}/AM/Surf`; await wait(300); q('#startEmpty').click(); await wait(300);
+    W.location.hash = `#/new/${iso(d2)}/PM/Strength%3A%20Legs`; await wait(300);
+    // leave legs unplanned: go back without creating
+    W.location.hash = `#/week/${iso(d1)}`; await wait(300);
+    log('buttons: ' + qa('.go-btn').map(b => b.textContent).join(', '));
+    const box = qa('[data-done]').find(b => b.dataset.done === `${iso(d2)}|AM`);
+    box.click(); await wait(300);
+    const line = qa('.sess-line').find(l => l.querySelector(`[data-done="${iso(d2)}|AM"]`));
+    log('after check: ' + txt(line) + ' | box on: ' + line.querySelector('.check').classList.contains('on') + ' | route still: ' + W.location.hash);
+    if (stop <= 1) return;
+    line.querySelector('.check').click(); await wait(300);
+    const line2 = qa('.sess-line').find(l => l.querySelector(`[data-done="${iso(d2)}|AM"]`));
+    log('after uncheck: ' + txt(line2) + ' | box on: ' + line2.querySelector('.check').classList.contains('on'));
+    // complete the strength workout from inside it
+    q('.go-btn').click(); await wait(400);
+    log('session has complete button: ' + !!q('#complete'));
+    q('#complete').click(); await wait(400);
+    log('back to: ' + W.location.hash + ' | push line: ' + txt(qa('.sess-line').find(l => l.textContent.includes('Push'))) + ' | buttons now: ' + qa('.go-btn').map(b => b.textContent).join(', '));
+    // reopen via day view, unmark
+    W.location.hash = `#/s/${iso(d1)}/PM/log`; await wait(400);
+    log('banner: ' + txt(q('.done-banner')));
+    q('#undoDone').click(); await wait(300);
+    log('after undo complete button back: ' + !!q('#complete'));
+    await wait(3500);
+    const sheet = JSON.parse(W.localStorage.getItem('cc.demoSheet') || '[]');
+    log('session rows completed col: ' + sheet.filter(r => !r[5]).map(r => r[2] + '=' + r[14]).join(', '));
+    // unit box geometry
+    const row = q('.set-row:not(.wu)');
+    const hs = ['input.w', 'select.unit', 'input.r'].map(s => Math.round(row.querySelector(s).getBoundingClientRect().height));
+    const ws = ['input.w', 'select.unit', 'input.r'].map(s => Math.round(row.querySelector(s).getBoundingClientRect().width));
+    log('heights w/unit/reps: ' + hs.join('/') + ' widths: ' + ws.join('/'));
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>

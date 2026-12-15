@@ -129,4 +129,10 @@ const ur = sessionToRows({ date: '2999-02-01', slot: 'AM', type: 'Strength: Pull
 eq(ur.slice(1).map(r => r[13]), ['kg', 'BW', 'lb'], 'Unit column values');
 eq(parseAppRows(ur.map(r => r.map(String)))[0].exercises[0].sets.map(unitOf), ['kg', 'bw', 'lb'], 'Unit column round trip');
 
+// ----- completion -----
+const doneRows = sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', done: true, exercises: [] }, 'T');
+eq([doneRows[0].length, doneRows[0][14]], [15, true], 'Completed column on session row');
+eq(parseAppRows(doneRows.map(r => r.map(String)))[0].done, true, 'Completed round trip');
+eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', exercises: [] }, 'T').map(r => r.map(String)))[0].done, false, 'not completed by default');
+
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');

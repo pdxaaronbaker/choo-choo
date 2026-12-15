@@ -85,7 +85,7 @@ export class SheetsClient {
   }
 
   async loadAll() {
-    const ranges = [this.q(this.cfg.sourceTab, 'A1:K'), this.q(this.cfg.appTab, 'A2:N')];
+    const ranges = [this.q(this.cfg.sourceTab, 'A1:K'), this.q(this.cfg.appTab, 'A2:O')];
     const params = ranges.map((r) => 'ranges=' + encodeURIComponent(r)).join('&');
     const data = await this.call(`/values:batchGet?${params}&valueRenderOption=FORMATTED_VALUE`);
     return {
@@ -95,7 +95,7 @@ export class SheetsClient {
   }
 
   async loadAppRows() {
-    const data = await this.call(`/values/${encodeURIComponent(this.q(this.cfg.appTab, 'A2:N'))}?valueRenderOption=FORMATTED_VALUE`);
+    const data = await this.call(`/values/${encodeURIComponent(this.q(this.cfg.appTab, 'A2:O'))}?valueRenderOption=FORMATTED_VALUE`);
     return data.values || [];
   }
 
@@ -107,13 +107,13 @@ export class SheetsClient {
         method: 'POST',
         body: JSON.stringify({
           valueInputOption: 'RAW',
-          data: [{ range: this.q(this.cfg.appTab, `A2:N${rows.length + 1}`), values: rows }],
+          data: [{ range: this.q(this.cfg.appTab, `A2:O${rows.length + 1}`), values: rows }],
         }),
       });
     }
     await this.call('/values:batchClear', {
       method: 'POST',
-      body: JSON.stringify({ ranges: [this.q(this.cfg.appTab, `A${rows.length + 2}:N`)] }),
+      body: JSON.stringify({ ranges: [this.q(this.cfg.appTab, `A${rows.length + 2}:O`)] }),
     });
   }
 }
