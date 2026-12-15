@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js?v=17';
-import { auth } from './google.js?v=17';
-import { Store } from './store.js?v=17';
+} from './core.js?v=18';
+import { auth } from './google.js?v=18';
+import { Store } from './store.js?v=18';
 
 // ---------- setup ----------
 
@@ -206,8 +206,15 @@ function renderMonth(ym) {
 function workoutButton(d, shown) {
   const app = shown.find((x) => x.source === 'app' && isLiftType(x.type) && x.exercises.length && !x.done);
   if (app) return `<button class="btn small go-btn" data-go="#/s/${d}/${app.slot}/log">Start Workout</button>`;
+  // Plan only for future days. Today, an unplanned lift goes straight to the
+  // set-up screen (copy last / start empty) under "Start Workout".
   const planned = shown.find((x) => isLiftType(x.type) && !x.done && !x.exercises.length && d >= todayISO());
-  if (planned) return `<button class="btn small go-btn ghostish" data-go="#/new/${d}/${planned.slot}/${encodeURIComponent(displayType(planned.type))}">Plan</button>`;
+  if (planned) {
+    const href = `#/new/${d}/${planned.slot}/${encodeURIComponent(displayType(planned.type))}`;
+    return d > todayISO()
+      ? `<button class="btn small go-btn ghostish" data-go="${href}">Plan</button>`
+      : `<button class="btn small go-btn" data-go="${href}">Start Workout</button>`;
+  }
   return '';
 }
 

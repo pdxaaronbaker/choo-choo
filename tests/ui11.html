@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><title>ui test 11</title>
+<pre id="log"></pre><iframe id="f" style="width:390px;height:844px;border:0"></iframe>
+<script>
+// Week view buttons: Plan only on future days; past days get none.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+(async () => {
+  localStorage.clear();
+  const today = iso(new Date());
+  const day = (off) => { const t = new Date(); t.setDate(t.getDate() + off); return iso(t); };
+  const mk = (off, slot) => ({ date: day(off), slot, type: 'Strength: Push', miles: '', notes: '', location: '', done: false, exercises: [] });
+  const seed = [mk(-1, 'AM'), mk(0, 'PM'), mk(1, 'AM'), mk(2, 'PM')];
+  localStorage.setItem('cc.app', JSON.stringify(seed));
+  localStorage.setItem('cc.dirty', JSON.stringify(seed.map((x) => x.date + '|' + x.slot)));
+  for (const off of [-7, 0, 7]) {
+    const t = new Date(); t.setDate(t.getDate() + off);
+    f.src = `../index.html?demo=1#/week/${iso(t)}`; await wait(1500);
+    const D = f.contentDocument;
+    [...D.querySelectorAll('.go-btn')].forEach((b) => {
+      const d = (b.dataset.go.match(/\d{4}-\d\d-\d\d/) || [''])[0];
+      const when = d < today ? 'past' : d === today ? 'today' : 'future';
+      log(`${when} ${d}: ${b.textContent}`);
+    });
+  }
+  log('DONE');
+})();
+</script>
