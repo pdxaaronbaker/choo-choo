@@ -7,5 +7,5 @@ window.CHOO_CONFIG = {
   // Read only. The app never writes here.
   sourceTab: 'Training Plan',
   // Every write goes here.
-  appTab: 'Claude Testing',
+  appTab: 'Workout Log',
 };

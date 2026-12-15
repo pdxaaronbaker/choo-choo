@@ -202,7 +202,7 @@ export function splitWarmups(sets) {
 export const warmups = (ex) => (ex.sets || []).filter((s) => s.wu);
 export const working = (ex) => (ex.sets || []).filter((s) => !s.wu);
 
-// ---------- Claude Testing tab (read/write) ----------
+// ---------- Workout Log tab (read/write) ----------
 
 export function parseAppRows(rows) {
   const map = new Map();

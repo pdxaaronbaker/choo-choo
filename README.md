@@ -1,6 +1,6 @@
 # Choo Choo workout tracker
 
-iPhone web app for the CHOO CHOO sheet. It reads your history from the **Training Plan** tab (read only) and writes everything to the **Claude Testing** tab.
+iPhone web app for the CHOO CHOO sheet. It reads your history from the **Training Plan** tab (read only) and writes everything to the **Workout Log** tab.
 
 ## What it does
 
@@ -11,7 +11,7 @@ iPhone web app for the CHOO CHOO sheet. It reads your history from the **Trainin
 - **Exercise history.** Tap an exercise name to see every time you've done it, filtered by variation.
 - **Offline safe.** Every keystroke saves to the phone first and syncs to the sheet when it can.
 
-## Claude Testing tab format
+## Workout Log tab format
 
 One row per set, so it's easy to filter or pivot later.
 

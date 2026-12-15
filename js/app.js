@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus,
-} from './core.js?v=21';
-import { auth } from './google.js?v=21';
-import { Store } from './store.js?v=21';
+} from './core.js?v=22';
+import { auth } from './google.js?v=22';
+import { Store } from './store.js?v=22';
 
 // ---------- setup ----------
 
@@ -897,7 +897,7 @@ function bindSession() {
     renderSession(draft.date, draft.slot);
   };
   document.getElementById('delSession').onclick = () => {
-    if (!confirm('Delete this session from the Claude Testing tab?')) return;
+    if (!confirm('Delete this session from the Workout Log tab?')) return;
     clearTimeout(saveT);
     store.remove(sessionKey(draft.date, draft.slot));
     goBack(`#/week/${draft.date}`);
