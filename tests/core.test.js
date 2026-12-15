@@ -249,4 +249,21 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   eq(cloneStructure(back, '2999-06-08', 'PM').exercises.map((e) => e.group || '-').join(''), '-AA', 'Copy keeps supersets');
   eq(groupLabels(back.exercises), ['', 'A1', 'A2'], 'Labels');
 }
+
+// ---------- same lift under another name drives Last ----------
+{
+  const S = (date, name, variation, sets) => ({ date, slot: 'PM', type: 'Push', exercises: [{ name, variation, sets: sets.map(([w, r]) => ({ w: String(w), r: String(r) })) }] });
+  const h = new History([
+    S('2026-08-21', 'Overhead tricep extension', 'Cable', [[50, 15], [50, 10]]),
+    S('2026-12-08', 'Tricep extension', 'OH DB', [[70, 12], [70, 10]]),
+  ]);
+  const l = h.last('tricep extension', 'Overhead Cable', '2026-12-15', 'Compound Solana Beach');
+  eq([l.session.date, l.ex.variation], ['2026-08-21', 'Cable'], 'Last = same lift under its old name, not OH DB');
+  eq(h.last('tricep extension', 'Rope pushdown', '2026-12-15', 'Compound Solana Beach'), null, 'New setup has no Last');
+  const rec = h.records('tricep extension', 'Overhead Cable', 'Compound Solana Beach', '2026-12-15');
+  const today = [{ w: 65, r: 12, u: 'lb', raw: 65, date: '2026-12-15' }];
+  eq((prOf({ w: '65', r: '12' }, rec) || {}).kind, 'weight', 'First 65 is a PR');
+  eq(prOf({ w: '65', r: '12' }, rec.concat(today)), null, 'Second 65x12 the same day is not');
+  eq(prOf({ w: '65', r: '9' }, rec.concat(today)), null, 'Third 65x9 is not');
+}
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');

@@ -517,13 +517,15 @@ export class History {
   // Same exercise + variation. Machines must also match the location;
   // barbell, dumbbell and bodyweight match at any gym.
   last(name, variation, before, location) {
-    const v = varKey(variation);
+    // Same lift: exact name + variation, or the same lift written another way
+    // ("Overhead tricep extension / Cable OH" = "Tricep extension / Overhead cable").
+    const mk = movementKey(name, variation);
     const portable = isPortable(variation);
     const l = locKey(location);
-    for (const it of this.entries(name, before)) {
-      if (varKey(it.ex.variation) !== v) continue;
-      if (!portable && location !== undefined && History.loc(it.session) !== l) continue;
-      return it;
+    for (const s of this.sessions) {
+      if (before && s.date >= before) continue;
+      if (!portable && location !== undefined && History.loc(s) !== l) continue;
+      for (const e of s.exercises) if (hasData(e) && !isCardio(e) && movementKey(e.name, e.variation) === mk) return { session: s, ex: e };
     }
     return null;
   }
@@ -762,7 +764,7 @@ export function prOf(set, records) {
   const p = bestPair(set);
   if (!p || isNaN(p.r) || !(p.r > 0) || isNaN(p.w)) return null;
   const w = p.w || 0;
-  const heaviest = records.reduce((m, x) => (x.w > m.w ? x : m), records[0]);
+  const heaviest = records.reduce((m, x) => (x.w > m.w + 0.01 || (Math.abs(x.w - m.w) <= 0.01 && x.r > m.r) ? x : m), records[0]);
   if (w > heaviest.w + 0.01) return { kind: 'weight', prev: heaviest };
   const atOrAbove = records.filter((x) => x.w >= w - 0.01);
   const most = atOrAbove.reduce((m, x) => (!m || x.r > m.r ? x : m), null);

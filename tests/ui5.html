@@ -44,14 +44,14 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'
     const sel = row.querySelector('select.unit'); sel.value = 'kg'; sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); await wait(100);
     log('unit now: ' + cards()[1].querySelector('.set-row:not(.wu) select.unit').value);
     // 5. equipment dropdown on Compound-style exercise with multiple variations
-    const curls = cards().find(c => c.querySelector('.ex-title').textContent === 'Curls') || cards()[4];
+    const curls = cards().find(c => (c.querySelector('.ex-name-btn') || {}).textContent?.startsWith('Curls')) || cards()[4];
     curls.querySelector('[data-act="varopen"]').click(); await wait(100);
     const c2 = cards().find(c => c.querySelector('.var-panel'));
     log('dropdown options: ' + [...c2.querySelectorAll('.var-opt b')].map(b => b.textContent).join(', ') + ' | add box: ' + !!c2.querySelector('.var-new') + ' | more: ' + (c2.querySelector('[data-act="varmore"]') ? c2.querySelector('[data-act="varmore"]').textContent : 'none'));
     if (stop <= 2) return;
     c2.querySelector('.var-new').value = 'Preacher machine'; c2.querySelector('[data-act="varadd"]').click(); await wait(100);
-    const c3 = cards()[[...cards()].indexOf(cards().find(c => c.querySelector('.var-btn').textContent.includes('Preacher')))];
-    log('after add: ' + (c3 ? txt(c3.querySelector('.var-btn')) + ' | ' + txt(c3.querySelector('.last')) : 'not found'));
+    const c3 = cards()[[...cards()].indexOf(cards().find(c => c.querySelector('.ex-var .var-btn').textContent.includes('Preacher')))];
+    log('after add: ' + (c3 ? txt(c3.querySelector('.ex-var .var-btn')) + ' | ' + txt(c3.querySelector('.last')) : 'not found'));
     await wait(3500);
     const sheet = JSON.parse(W.localStorage.getItem('cc.demoSheet') || '[]');
     log('pull-ups rows unit col: ' + sheet.filter(r => r[5] === 'Pull ups').map(r => r[13]).join(','));

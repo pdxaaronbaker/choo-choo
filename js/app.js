@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
-  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, isCardio, isCardioName, normalizeGroups, groupLabels,
-} from './core.js?v=35';
-import { auth } from './google.js?v=35';
-import { Store } from './store.js?v=35';
+  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, isCardio, isCardioName, normalizeGroups, groupLabels,
+} from './core.js?v=36';
+import { auth } from './google.js?v=36';
+import { Store } from './store.js?v=36';
 
 // ---------- setup ----------
 
@@ -481,9 +481,10 @@ function prevFor(e) {
   // Set-by-set arrows only compare against a fair reference: the same setup,
   // or a different variation at this same gym. A machine at another gym is
   // shown in the "last" line for context but never drives the arrows.
-  const loc = curLoc();
-  const fair = any && (loc === undefined || isPortable(any.ex.variation) || locKey(sessionLoc(any.session)) === locKey(loc));
-  return { same, any, ref: same || (fair ? any : null) };
+  // Only the same lift drives the Last column, arrows, overload and insights.
+  // A different variation (OH DB vs overhead cable) is a different lift: it
+  // shows as a hint, never as the comparison.
+  return { same, any, ref: same };
 }
 
 // ---------- superset helpers ----------
@@ -564,7 +565,7 @@ function exerciseCard(e, i) {
       ${numBadge(i)}
       ${mode === 'plan'
         ? exercisePicker(e, i)
-        : `<a class="ex-title" href="#/ex/${encodeURIComponent(e.name)}/${encodeURIComponent(e.variation)}">${esc(e.name) || 'Exercise'}</a>`}
+        : exercisePicker(e, i)}
     </div>
     ${variationPicker(e, i)}`;
 
@@ -594,7 +595,7 @@ function exerciseCard(e, i) {
     const p = prevSet(e, j, ref);
     const label = s.wu ? `W${kindIndex(e, j) + 1}` : `${kindIndex(e, j) + 1}`;
     const cmp = s.wu ? null : compareSets(s, p);
-    const pr = !!prOf(s, rec);
+    const pr = !!prOf(s, recFor(e, j, rec));
     const u = unitOf(s);
     const pw = p ? (unitOf(p) === 'bw' ? (p.w && !/^bw$/i.test(p.w) ? p.w : '') : p.w) : '';
     return `<div class="set-row ${s.wu ? 'wu' : ''} ${cmp === 'up' ? 'up' : ''}" data-j="${j}">
@@ -662,7 +663,9 @@ function lastBrief(same, any, ref, e) {
   const loc = curLoc();
   if (same) {
     const best = store.history.best(e.name, e.variation, loc, draft.date);
-    return `<div class="muted small">Last ${niceShort(same.session.date)}${best ? ` · Best ${esc(fmtTop(best.top))} (${niceShort(best.date)})` : ''}</div>`;
+    const alias = exKey(same.ex.name) !== exKey(e.name) || varKey(same.ex.variation) !== varKey(e.variation)
+      ? ` as ${esc(cleanName(same.ex.name))}${same.ex.variation ? ' / ' + esc(same.ex.variation) : ''}` : '';
+    return `<div class="muted small">Last ${niceShort(same.session.date)}${alias}${best ? ` · Best ${esc(fmtTop(best.top))} (${niceShort(best.date)})` : ''}</div>`;
   }
   if (ref) return `<div class="muted small">Last column is from <b>${esc(ref.ex.variation || 'no variation')}</b>${atTag(ref.session)}, ${niceShort(ref.session.date)}</div>`;
   return lastLine(same, any, e);
@@ -756,7 +759,8 @@ function variationPicker(e, i) {
 // Bottom of each exercise card: turns green once progressive overload is
 // reached vs last time (working sets only, see overloadStatus in core.js).
 function overloadBar(e, ref) {
-  if (!e.name || !ref) return '';
+  if (!e.name) return '';
+  if (!ref) return `<div class="po pending">New setup: no history on ${esc(e.variation || e.name)} yet. Today sets the baseline.</div>`;
   const st = overloadStatus(e, ref.ex);
   if (st.state === 'none') return '';
   const n = st.last.length;
@@ -771,13 +775,22 @@ function overloadBar(e, ref) {
 }
 
 // One line per PR set, saying what record it beat.
+// Records to beat for set j: all history plus today's earlier sets of this
+// exercise, so one new record doesn't light up every set after it.
+function recFor(e, j, rec) {
+  const today = e.sets.slice(0, j).filter((x) => !x.wu).flatMap((x) => pairs(x))
+    .filter((p) => !isNaN(p.r) && p.r > 0 && !isNaN(p.w)).map((p) => ({ w: p.w || 0, r: p.r, u: p.u, raw: p.raw, bw: p.bw, date: draft.date }));
+  if (!rec) return null; // no history at all: nothing to beat yet
+  return today.length ? rec.concat(today) : rec;
+}
+
 function prNotes(e) {
   if (!e.name) return '';
   const rec = store.history.records(e.name, e.variation, curLoc(), draft.date);
   if (!rec) return '';
   const lines = [];
   working(e).forEach((s, k) => {
-    const pr = prOf(s, rec);
+    const pr = prOf(s, recFor(e, e.sets.indexOf(s), rec));
     if (!pr) return;
     const was = `${fmtTop(pr.prev)}, ${niceShort(pr.prev.date)}`;
     lines.push(pr.kind === 'weight'
@@ -841,6 +854,7 @@ function insightsHtml(e, ref) {
     if (mostReps !== bestAt && mostReps !== heaviest) rows.push(`<div class="ins-row"><span>Most reps</span><span>${esc(fmtTop(mostReps))}</span><span class="muted small">${niceShort(mostReps.date)}</span></div>`);
     rows.push(`<div class="muted small">${rec.length} working sets on record across all names for this lift${curLoc() !== undefined && !isPortable(e.variation) ? ` at ${esc(curLoc())}` : ''}.</div>`);
   } else rows.push('<div class="muted small">No records yet. Today sets the first ones.</div>');
+  rows.push(`<a class="btn small link hist-link" href="#/ex/${encodeURIComponent(e.name)}/${encodeURIComponent(e.variation)}">Full history for ${esc(e.name)} ›</a>`);
   return `<div class="ins open">${btn}<div class="ins-body">${rows.join('')}</div></div>`;
 }
 const hasDataSet = (s) => String(s.w || '').trim() || String(s.r || '').trim();
@@ -1061,7 +1075,7 @@ function bindSession() {
       const { ref } = prevFor(e);
       const s = e.sets[j];
       const cmp = s.wu ? null : compareSets(s, prevSet(e, j, ref));
-      const pr = !!prOf(s, e.name ? store.history.records(e.name, e.variation, curLoc(), draft.date) : null);
+      const pr = !!prOf(s, recFor(e, j, e.name ? store.history.records(e.name, e.variation, curLoc(), draft.date) : null));
       const ind = row.querySelector('.ind');
       ind.className = 'ind ' + (cmp || '');
       ind.innerHTML = indText(cmp, pr);

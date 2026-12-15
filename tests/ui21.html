@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8"><title>ui test 21</title>
+<style>body{margin:0}iframe{width:390px;height:844px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// New variation: no cross-variation Last, no false PRs; name is a dropdown in Workout mode.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const shot = location.search.includes('shot');
+(async () => {
+  localStorage.clear();
+  const t = new Date(); t.setDate(t.getDate() + 2); const day = iso(t);
+  f.src = `../index.html?demo=1#/new/${day}/AM/Strength%3A%20Push`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const txt = (el) => el ? el.textContent.trim().replace(/\s+/g, ' ') : '(none)';
+  const card = () => q('.ex[data-i="3"]');
+  const type = (row, k, v) => { const el = card().querySelectorAll('.set-row:not(.wu)')[row].querySelector(`[data-s="${k}"]`); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+  try {
+    q('[data-copy]').click(); await wait(400);
+    W.location.hash = W.location.hash.replace(/\/(plan|log)$/, '') + '/log'; await wait(500);
+    log('name is dropdown in workout: ' + !!card().querySelector('.ex-name-btn') + ' | link gone: ' + !card().querySelector('a.ex-title'));
+    // switch Tricep extension to a brand-new variation
+    card().querySelector('[data-act="varopen"]').click(); await wait(200);
+    card().querySelector('.var-new').value = 'Overhead Cable';
+    card().querySelector('[data-act="varadd"]').click(); await wait(300);
+    log('last column: ' + [...card().querySelectorAll('.set-row:not(.wu) .prev')].map(txt).join(','));
+    log('hint: ' + txt(card().querySelector('.last')));
+    log('bar: ' + txt(card().querySelector('.po')));
+    type(0, 'w', '65'); type(0, 'r', '12'); type(1, 'w', '65'); type(1, 'r', '12'); type(2, 'w', '65'); type(2, 'r', '9'); await wait(100);
+    log('PR badges: ' + card().querySelectorAll('.set-row .pr').length);
+    // back on the known variation: sets 2 and 3 can't PR off set 1
+    card().querySelector('[data-act="varopen"]').click(); await wait(200);
+    card().querySelector('[data-act="swap"]').click(); await wait(300);
+    log('back on ' + txt(card().querySelector('.ex-var .var-btn')) + ' | last: ' + [...card().querySelectorAll('.set-row:not(.wu) .prev')].map(txt).join(','));
+    type(0, 'w', '90'); type(0, 'r', '12'); type(1, 'w', '90'); type(1, 'r', '12'); type(2, 'w', '90'); type(2, 'r', '13'); await wait(100);
+    log('PR rows: ' + [...card().querySelectorAll('.set-row:not(.wu)')].map((r) => r.querySelector('.pr') ? 'PR' : '-').join(','));
+    card().querySelector('[data-act="insights"]').click(); await wait(200);
+    log('history link: ' + !!card().querySelector('.hist-link'));
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>
