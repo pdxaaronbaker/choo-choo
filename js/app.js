@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats,
-} from './core.js?v=30';
-import { auth } from './google.js?v=30';
-import { Store } from './store.js?v=30';
+} from './core.js?v=32';
+import { auth } from './google.js?v=32';
+import { Store } from './store.js?v=32';
 
 // ---------- setup ----------
 
@@ -73,7 +73,7 @@ window.addEventListener('hashchange', () => {
   if (replacing) { navStack[navStack.length - 1] = h; replacing = false; }
   else if (navStack.length > 1 && navStack[navStack.length - 2] === h) navStack.pop();
   else navStack.push(h);
-  draft = null; dayEdit = null; varOpen = null; varExpanded = false; nameOpen = null; nameExpanded = false;
+  draft = null; dayEdit = null; varOpen = null; varExpanded = false; nameOpen = null; nameExpanded = false; swipeOpen = null;
   render(); window.scrollTo(0, 0);
 });
 function goBack(fallback) {
@@ -349,7 +349,7 @@ function renderDay(date) {
 // Repeat a past session onto a chosen date.
 function repeatSession(key) {
   const [date, slot] = key.split('|');
-  const src = store.history.sessions.find((s) => s.date === date && s.slot === slot && s.exercises.length);
+  const src = store.history.original(date, slot);
   if (!src) return;
   const target = prompt('Repeat on which date? (YYYY-MM-DD)', todayISO());
   if (!target || !/^\d{4}-\d{2}-\d{2}$/.test(target)) return;
@@ -420,7 +420,7 @@ function renderNew(date, slot = 'AM', type = '', locParam = '') {
   };
   $app.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => {
     const [d, sl] = b.dataset.copy.split('|');
-    const src = store.history.sessions.find((s) => s.date === d && s.slot === sl && s.exercises.length);
+    const src = store.history.original(d, sl);
     if (store.get(sessionKey(date, slot)) && !confirm(`Replace the existing ${slot} session?`)) return;
     store.upsert(cloneStructure(src, date, slot, chosen, locNow()));
     replaceTo(`#/s/${date}/${slot}`);
@@ -486,7 +486,26 @@ function prevFor(e) {
   return { same, any, ref: same || (fair ? any : null) };
 }
 
+let swipeOpen = null; // index of the card showing Skip / Delete
+
 function exerciseCard(e, i) {
+  if (swipeOpen === i) {
+    return `<div class="card ex swiped" data-i="${i}">
+      <div class="ex-head"><span class="ex-num">${i + 1}</span><b class="ex-title">${esc(e.name) || 'Exercise'}</b></div>
+      <div class="swipe-actions">
+        ${e.skipped ? '<button class="btn" data-act="unskip">Not skipped</button>' : '<button class="btn skip" data-act="skip">Skip this session</button>'}
+        <button class="btn danger-fill" data-act="delex">Delete</button>
+        <button class="btn ghost" data-act="swipeclose">Cancel</button>
+      </div>
+      <p class="small muted">Skip keeps it in the plan but leaves it out of your history, PRs and overload. Delete removes it from this workout.</p>
+    </div>`;
+  }
+  if (e.skipped) {
+    return `<div class="card ex skipped" data-i="${i}">
+      <div class="ex-head"><span class="ex-num">${i + 1}</span><span class="ex-title">${esc(e.name) || 'Exercise'}</span></div>
+      <div class="inline skip-row"><span class="muted small">Skipped this session. Not counted in history.</span><button class="btn small link" data-act="unskip">Undo</button></div>
+    </div>`;
+  }
   const { same, any, ref } = prevFor(e);
   const head = `<div class="ex-head">
       <span class="ex-num">${i + 1}</span>
@@ -868,12 +887,42 @@ function bindReorder(exlist) {
     window.scrollTo(0, y);
   };
 
+  // swipe left on a header: Skip / Delete
+  let swipe = null;
+  const SWIPE_OPEN = 60;
+  const swipeMove = (x, y) => {
+    if (!swipe || drag) return false;
+    const dx = x - startX, dy = y - startY;
+    if (!swipe.on) {
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.5) swipe.on = true;
+      else return false;
+    }
+    swipe.dx = Math.min(0, dx);
+    swipe.card.style.transform = `translateX(${Math.max(swipe.dx, -140)}px)`;
+    return true;
+  };
+  const swipeEnd = () => {
+    if (!swipe) return;
+    const { card, dx, on } = swipe;
+    swipe = null;
+    card.style.transform = '';
+    if (!on) return;
+    swallowClick = true; setTimeout(() => { swallowClick = false; }, 350);
+    if (dx < -SWIPE_OPEN) {
+      const prev = swipeOpen;
+      swipeOpen = +card.dataset.i;
+      if (prev !== null && prev !== swipeOpen) rerenderCard(prev);
+      rerenderCard(swipeOpen);
+    }
+  };
+
   const start = (target, x, y) => {
     const head = target.closest('.ex-head');
     if (!head || target.closest('input, select, textarea, .var-panel')) return;
     startX = x; startY = y; lastY = y;
     const card = head.closest('.ex');
-    timer = setTimeout(() => begin(card), HOLD_MS);
+    swipe = card.classList.contains('swiped') ? null : { card, dx: 0, on: false };
+    timer = setTimeout(() => { if (!swipe || !swipe.on) { swipe = null; begin(card); } }, HOLD_MS);
   };
 
   exlist.addEventListener('touchstart', (ev) => {
@@ -883,19 +932,21 @@ function bindReorder(exlist) {
   exlist.addEventListener('touchmove', (ev) => {
     const t = ev.touches[0];
     if (drag) { ev.preventDefault(); moveTo(t.clientY); return; }
+    if (swipeMove(t.clientX, t.clientY)) { cancelHold(); ev.preventDefault(); return; }
     if (timer && (Math.abs(t.clientX - startX) > MOVE_CANCEL || Math.abs(t.clientY - startY) > MOVE_CANCEL)) cancelHold();
   }, { passive: false });
-  exlist.addEventListener('touchend', finish);
-  exlist.addEventListener('touchcancel', finish);
+  exlist.addEventListener('touchend', () => { swipeEnd(); finish(); });
+  exlist.addEventListener('touchcancel', () => { swipeEnd(); finish(); });
   exlist.addEventListener('contextmenu', (ev) => { if (ev.target.closest('.ex-head')) ev.preventDefault(); });
 
   // mouse, for testing on a computer
   exlist.addEventListener('mousedown', (ev) => { if (ev.button === 0) start(ev.target, ev.clientX, ev.clientY); });
   window.addEventListener('mousemove', (ev) => {
     if (drag) { moveTo(ev.clientY); return; }
+    if (swipeMove(ev.clientX, ev.clientY)) { cancelHold(); return; }
     if (timer && (Math.abs(ev.clientX - startX) > MOVE_CANCEL || Math.abs(ev.clientY - startY) > MOVE_CANCEL)) cancelHold();
   });
-  window.addEventListener('mouseup', finish);
+  window.addEventListener('mouseup', () => { swipeEnd(); finish(); });
   // a hold that turned into a drag shouldn't also open the link or dropdown
   exlist.addEventListener('click', (ev) => { if (swallowClick) { ev.preventDefault(); ev.stopPropagation(); } }, true);
 }
@@ -904,7 +955,7 @@ function bindSession() {
   $app.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { mode = b.dataset.mode; renderSession(draft.date, draft.slot); });
   $app.querySelectorAll('#pastDays [data-copy]').forEach((b) => b.onclick = () => {
     const [d, sl] = b.dataset.copy.split('|');
-    const src = store.history.sessions.find((x) => x.date === d && x.slot === sl && x.exercises.length);
+    const src = store.history.original(d, sl);
     if (!src) return;
     draft.exercises = cloneStructure(src, draft.date, draft.slot, draft.type, sessionLoc(draft)).exercises;
     saveDraft(true);
@@ -1008,6 +1059,16 @@ function bindSession() {
       if (!n) return;
       if (exKey(n) !== exKey(e.name)) e.variation = act === 'pickname' ? btn.dataset.v : '';
       e.name = n; nameOpen = null;
+    } else if (act === 'swipeclose') {
+      swipeOpen = null;
+    } else if (act === 'skip') {
+      e.skipped = true; swipeOpen = null;
+    } else if (act === 'unskip') {
+      delete e.skipped; swipeOpen = null;
+    } else if (act === 'delex') {
+      if (!confirm(`Delete ${e.name || 'this exercise'} from this workout? Use Skip if you only want it left out of history.`)) return;
+      draft.exercises.splice(i, 1); swipeOpen = null;
+      saveDraft(true); return renderSession(draft.date, draft.slot);
     } else if (act === 'insights') {
       toggleInsights(e); return rerenderCard(i);
     } else if (act === 'varopen') {

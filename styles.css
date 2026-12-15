@@ -236,3 +236,13 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .ins-row { display: grid; grid-template-columns: 1fr 1.3fr auto; gap: 8px; align-items: baseline; font-size: 14px; }
 .ins-row > span:first-child { color: var(--muted); }
 .ins-sub { margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+/* swipe left on an exercise: skip / delete */
+.ex { transition: transform 0.15s ease; }
+.swipe-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.swipe-actions .btn { flex: 1; }
+.btn.skip { background: #4a3a12; border-color: #8a6a1c; color: #ffd27a; }
+.btn.danger-fill { background: #5a1f22; border-color: #a33a40; color: #ffb3b6; }
+.ex.swiped { border-color: #a33a40; }
+.ex.skipped { opacity: 0.6; }
+.ex.skipped .ex-title { text-decoration: line-through; }
+.skip-row { justify-content: space-between; margin-top: 6px; }

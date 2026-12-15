@@ -85,7 +85,7 @@ export class SheetsClient {
   }
 
   async loadAll() {
-    const ranges = [this.q(this.cfg.sourceTab, 'A1:K'), this.q(this.cfg.appTab, 'A2:O')];
+    const ranges = [this.q(this.cfg.sourceTab, 'A1:K'), this.q(this.cfg.appTab, 'A2:P')];
     const params = ranges.map((r) => 'ranges=' + encodeURIComponent(r)).join('&');
     const data = await this.call(`/values:batchGet?${params}&valueRenderOption=FORMATTED_VALUE`);
     return {
@@ -95,25 +95,42 @@ export class SheetsClient {
   }
 
   async loadAppRows() {
-    const data = await this.call(`/values/${encodeURIComponent(this.q(this.cfg.appTab, 'A2:O'))}?valueRenderOption=FORMATTED_VALUE`);
+    const data = await this.call(`/values/${encodeURIComponent(this.q(this.cfg.appTab, 'A2:P'))}?valueRenderOption=FORMATTED_VALUE`);
     return data.values || [];
   }
 
   // Rewrites the app tab body. Writes first, then clears leftover rows below,
   // so a failed call never leaves the tab empty.
+  // Make sure the tab has room (Sheets rejects writes past the grid).
+  async ensureGrid(rowsNeeded, colsNeeded = 16) {
+    if (!this.grid) {
+      const meta = await this.call('?fields=sheets.properties');
+      const sh = meta.sheets.map((x) => x.properties).find((p) => p.title === this.cfg.appTab);
+      if (!sh) throw new Error(`Tab "${this.cfg.appTab}" not found in the sheet.`);
+      this.grid = { id: sh.sheetId, rows: sh.gridProperties.rowCount, cols: sh.gridProperties.columnCount };
+    }
+    const requests = [];
+    if (this.grid.rows < rowsNeeded + 200) requests.push({ appendDimension: { sheetId: this.grid.id, dimension: 'ROWS', length: rowsNeeded + 2000 - this.grid.rows } });
+    if (this.grid.cols < colsNeeded) requests.push({ appendDimension: { sheetId: this.grid.id, dimension: 'COLUMNS', length: colsNeeded - this.grid.cols } });
+    if (!requests.length) return;
+    await this.call(':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) });
+    this.grid = null; // re-read next time
+  }
+
   async writeAppRows(rows) {
+    await this.ensureGrid(rows.length + 1);
     if (rows.length) {
       await this.call('/values:batchUpdate', {
         method: 'POST',
         body: JSON.stringify({
           valueInputOption: 'RAW',
-          data: [{ range: this.q(this.cfg.appTab, `A2:O${rows.length + 1}`), values: rows }],
+          data: [{ range: this.q(this.cfg.appTab, `A2:P${rows.length + 1}`), values: rows }],
         }),
       });
     }
     await this.call('/values:batchClear', {
       method: 'POST',
-      body: JSON.stringify({ ranges: [this.q(this.cfg.appTab, `A${rows.length + 2}:O`)] }),
+      body: JSON.stringify({ ranges: [this.q(this.cfg.appTab, `A${rows.length + 2}:P`)] }),
     });
   }
 }

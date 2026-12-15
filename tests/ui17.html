@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><title>ui test 17</title>
+<style>body{margin:0}iframe{width:390px;height:844px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Swipe left on an exercise header: Skip this session / Delete (with confirm).
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const shot = location.search.includes('shot');
+(async () => {
+  localStorage.clear();
+  const t = new Date(); t.setDate(t.getDate() + 2); const day = iso(t);
+  f.src = `../index.html?demo=1#/new/${day}/AM/Strength%3A%20Push`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const txt = (el) => el ? el.textContent.trim().replace(/\s+/g, ' ') : '(none)';
+  const names = () => qa('.ex .ex-title').map(txt).join(' | ');
+  const swipe = async (i, dx) => {
+    const h = qa('.ex')[i].querySelector('.ex-head'), r = h.getBoundingClientRect();
+    const ev = (type, x, tgt) => tgt.dispatchEvent(new W.MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: r.top + r.height / 2 }));
+    ev('mousedown', r.right - 40, h);
+    for (let k = 1; k <= 5; k++) { ev('mousemove', r.right - 40 + (dx * k) / 5, W); await wait(20); }
+    ev('mouseup', r.right - 40 + dx, W); await wait(200);
+  };
+  try {
+    q('[data-copy]').click(); await wait(400);
+    W.location.hash = W.location.hash.replace(/\/(plan|log)$/, '') + '/log'; await wait(500);
+    log('before: ' + names());
+    await swipe(0, -30);
+    log('small swipe opens: ' + !!q('.ex.swiped'));
+    await swipe(6, -120);
+    log('swipe open on #7: ' + !!q('.ex[data-i="6"].swiped') + ' | buttons: ' + qa('.ex.swiped .swipe-actions button').map(txt).join(', '));
+    if (shot) return;
+    q('[data-act="skip"]').click(); await wait(200);
+    log('after skip: ' + txt(q('.ex[data-i="6"]')));
+    let saved = JSON.parse(localStorage.getItem('cc.app')).find((x) => x.date === day);
+    log('saved skipped: ' + saved.exercises.filter((e) => e.skipped).map((e) => e.name).join(','));
+    q('.ex[data-i="6"] [data-act="unskip"]').click(); await wait(200);
+    log('undo: skipped cards ' + qa('.ex.skipped').length);
+    await swipe(6, -120);
+    W.confirm = () => false; q('[data-act="delex"]').click(); await wait(200);
+    log('cancel confirm keeps it: ' + qa('.ex').length);
+    W.confirm = () => true; q('[data-act="delex"]').click(); await wait(300);
+    log('after delete: ' + names());
+    saved = JSON.parse(localStorage.getItem('cc.app')).find((x) => x.date === day);
+    log('saved count: ' + saved.exercises.length);
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>

@@ -12,7 +12,7 @@ const MONTHS = {
 const NON_LIFT = ['surf', 'run', 'rest', 'walk', 'sauna', 'hike', 'swim', 'yoga', 'bike', 'golf', 'off', 'travel'];
 
 export const SET_COLS = 5; // Training Plan has Set 1..Set 5 (columns G..K)
-export const APP_HEADER = ['Date', 'Session', 'Workout Type', 'Miles', 'Order', 'Exercise', 'Variation', 'Set', 'Weight', 'Reps', 'Notes', 'Updated', 'Location', 'Unit', 'Completed'];
+export const APP_HEADER = ['Date', 'Session', 'Workout Type', 'Miles', 'Order', 'Exercise', 'Variation', 'Set', 'Weight', 'Reps', 'Notes', 'Updated', 'Location', 'Unit', 'Completed', 'Skipped'];
 
 const pad = (n) => String(n).padStart(2, '0');
 const cell = (row, i) => (row && row[i] != null ? String(row[i]).trim() : '');
@@ -253,6 +253,7 @@ export function parseAppRows(rows) {
     if (wuNo) ex.warm[+wuNo[1] - 1] = { ...st, wu: true };
     else if (setNo) ex.sets[setNo - 1] = st;
     if (cell(r, 10)) ex.notes = cell(r, 10);
+    if (/^true$/i.test(cell(r, 15))) ex.skipped = true;
   }
   const out = [];
   for (const s of map.values()) {
@@ -287,6 +288,7 @@ export function sessionToRows(s, stamp = new Date().toISOString()) {
         label, st ? toCell(st.w) : '', st ? toCell(st.r) : '',
         j === 0 ? e.notes || '' : '', stamp, loc,
         st ? ({ kg: 'kg', bw: 'BW' }[unitOf(st)] || 'lb') : '',
+        '', e.skipped ? true : '',
       ]);
     });
   });
@@ -423,8 +425,15 @@ export function fmtNum(n) {
 
 export class History {
   constructor(sessions) {
-    // newest first
-    this.sessions = [...sessions].sort((a, b) => (a.date === b.date ? b.slot.localeCompare(a.slot) : b.date.localeCompare(a.date)));
+    // newest first. Exercises marked "skipped this session" are left out of
+    // history entirely (last time, PRs, overload), but kept for copying.
+    this.raw = [...sessions].sort((a, b) => (a.date === b.date ? b.slot.localeCompare(a.slot) : b.date.localeCompare(a.date)));
+    this.sessions = this.raw.map((s) => (s.exercises.some((e) => e.skipped) ? { ...s, exercises: s.exercises.filter((e) => !e.skipped) } : s));
+  }
+
+  // The full session (skipped exercises included), for "copy this day".
+  original(date, slot) {
+    return this.raw.find((s) => s.date === date && s.slot === slot && s.exercises.length) || null;
   }
 
   *entries(name, before) {

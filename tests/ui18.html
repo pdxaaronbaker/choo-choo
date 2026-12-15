@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>ui test 18</title>
+<pre id="log"></pre>
+<script type="module">
+// SheetsClient grows the Workout Log grid before a write that wouldn't fit.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const calls = [];
+let grid = { rowCount: 1000, columnCount: 15 };
+window.fetch = async (url, opts = {}) => {
+  const u = decodeURIComponent(url.replace(/^.*spreadsheets\/[^/?:]+/, ''));
+  calls.push((opts.method || 'GET') + ' ' + u.split('?')[0] + (opts.body && u.includes('batchUpdate') && !u.includes('values') ? ' ' + JSON.stringify(JSON.parse(opts.body).requests.map((r) => [r.appendDimension.dimension, r.appendDimension.length])) : ''));
+  if (u.startsWith('?fields')) return new Response(JSON.stringify({ sheets: [{ properties: { sheetId: 1, title: 'Training Plan', gridProperties: { rowCount: 9000, columnCount: 26 } } }, { properties: { sheetId: 7, title: 'Workout Log', gridProperties: grid } }] }));
+  return new Response('{}');
+};
+localStorage.setItem('cc.token', JSON.stringify({ value: 'x', exp: Date.now() + 3600e3 }));
+const { SheetsClient } = await import('../js/google.js?v=32');
+const c = new SheetsClient({ spreadsheetId: 'S', sourceTab: 'Training Plan', appTab: 'Workout Log' });
+const auth = (await import('../js/google.js?v=32')).auth;
+log('token ok: ' + !!auth.token());
+await c.writeAppRows(Array.from({ length: 950 }, () => ['2026-01-01']));
+log('small grid, 950 rows:\n  ' + calls.join('\n  '));
+calls.length = 0; grid = { rowCount: 10000, columnCount: 20 };
+await c.writeAppRows(Array.from({ length: 50 }, () => ['2026-01-01']));
+log('big grid, 50 rows:\n  ' + calls.join('\n  '));
+log('DONE');
+</script>

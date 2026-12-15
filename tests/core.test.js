@@ -193,4 +193,22 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   eq(insightStats(ex([]), last).overall, null, 'Insights: nothing logged yet');
   eq(insightStats(ex([[60, 9]]), null).overall, null, 'Insights: no previous session');
 }
+
+// ---------- skipped exercises ----------
+{
+  const sess = { date: '2999-04-01', slot: 'PM', type: 'Strength: Push', exercises: [
+    { name: 'Bench', variation: 'BB', sets: [{ w: '200', r: '5' }] },
+    { name: 'Walk', variation: '', skipped: true, sets: [{ w: '', r: '' }] },
+  ] };
+  const rows = sessionToRows(sess, 'T');
+  eq([rows[2][5], rows[2][15]], ['Walk', true], 'Skipped column P on exercise rows');
+  eq(rows[1][15], '', 'not skipped by default');
+  const back = parseAppRows(rows.map((r) => r.map(String)))[0];
+  eq(back.exercises.map((e) => !!e.skipped), [false, true], 'Skipped round trip');
+  const h = new History([back]);
+  eq(h.sessions[0].exercises.map((e) => e.name), ['Bench'], 'History leaves skipped exercises out');
+  eq(h.original('2999-04-01', 'PM').exercises.length, 2, 'Copy source still has skipped exercise');
+  eq(cloneStructure(h.original('2999-04-01', 'PM'), '2999-04-08', 'PM').exercises.map((e) => !!e.skipped), [false, false], 'Copy resets skipped');
+  eq(h.records('Walk', '', undefined, '3000-01-01'), null, 'Skipped never counts toward records');
+}
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');
