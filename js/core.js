@@ -109,6 +109,14 @@ export function movementKey(name, variation) {
   return [...new Set(words)].sort().join(' ');
 }
 
+// Cardio / intervals: logged as minutes + miles, no sets, PRs or overload.
+const CARDIO_RE = /\b(walk|walking|stairs?|stepper|stairmaster|treadmill|elliptical|bike|biking|cycling|cycle|spin|assault|airdyne|echo bike|swim|swimming|jump rope|ski ?erg|rower|rowing machine|sauna|cardio|intervals?|hiit|jog|jogging|run|running|sprints?)\b/i;
+export function isCardioName(name) {
+  return CARDIO_RE.test(name || '');
+}
+export const isCardio = (e) => !!e && e.kind === 'cardio';
+const num = (v) => { const m = String(v || '').match(/-?\d+(\.\d+)?/); return m ? m[0] : ''; };
+
 export function cleanName(name) {
   return (name || '').trim().replace(/\s+/g, ' ');
 }
@@ -243,6 +251,12 @@ export function parseAppRows(rows) {
     if (!s.location) s.location = cell(r, 12);
     let ex = s.exercises[order - 1];
     if (!ex) ex = s.exercises[order - 1] = { name, variation: cell(r, 6), notes: '', sets: [], warm: [] };
+    if (cell(r, 13).toLowerCase() === 'cardio') {
+      ex.kind = 'cardio'; ex.min = num(cell(r, 8)); ex.mi = num(cell(r, 9));
+      if (cell(r, 10)) ex.notes = cell(r, 10);
+      if (/^true$/i.test(cell(r, 15))) ex.skipped = true;
+      continue;
+    }
     const setCell = cell(r, 7);
     const wuNo = /^w(\d+)$/i.exec(setCell);
     const setNo = parseInt(setCell, 10);
@@ -279,6 +293,14 @@ export function sessionToRows(s, stamp = new Date().toISOString()) {
   const loc = isLiftType(s.type) ? (s.location || DEFAULT_LOCATION) : (s.location || '');
   const rows = [[...base, toCell(s.miles), '', '', '', '', '', '', s.notes || '', stamp, loc, '', s.done ? true : '']];
   s.exercises.forEach((e, i) => {
+    if (isCardio(e)) {
+      rows.push([
+        ...base, '', i + 1, cleanName(e.name), cleanName(e.variation),
+        'Cardio', e.min ? `${e.min} min` : '', e.mi ? `${e.mi} mi` : '',
+        e.notes || '', stamp, loc, 'Cardio', '', e.skipped ? true : '',
+      ]);
+      return;
+    }
     const sets = e.sets.length ? e.sets : [null];
     let wn = 0, sn = 0;
     sets.forEach((st, j) => {
@@ -515,6 +537,16 @@ export class History {
     return sets.length ? sets : null;
   }
 
+  // Most recent cardio entry with this name that has minutes or miles.
+  lastCardio(name, before) {
+    const k = exKey(name);
+    for (const s of this.sessions) {
+      if (before && s.date >= before) continue;
+      for (const e of s.exercises) if (exKey(e.name) === k && isCardio(e) && (e.min || e.mi)) return { session: s, ex: e };
+    }
+    return null;
+  }
+
   lastOfType(type, before) {
     const n = normType(type);
     for (const s of this.sessions) {
@@ -578,7 +610,9 @@ export function cloneStructure(src, date, slot, type, location) {
     notes: '',
     exercises: src.exercises
       .filter((e) => cleanName(e.name))
-      .map((e) => ({
+      .map((e) => (isCardio(e) || (isCardioName(e.name) && !hasData(e)) ? {
+        name: cleanName(e.name), variation: cleanName(e.variation), notes: '', kind: 'cardio', min: '', mi: '', sets: [],
+      } : {
         name: cleanName(e.name),
         variation: cleanName(e.variation),
         notes: '',

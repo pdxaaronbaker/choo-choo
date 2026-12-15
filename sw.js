@@ -1,7 +1,7 @@
 // Network first for the app shell, cache as fallback so the app opens with no signal.
 // Google API calls are never cached.
-const CACHE = 'choo-v32';
-const SHELL = ['./', 'index.html', 'styles.css?v=32', 'config.js?v=32', 'js/app.js?v=32', 'js/core.js?v=32', 'js/store.js?v=32', 'js/google.js?v=32', 'js/demo.js?v=32', 'manifest.webmanifest', 'icons/icon-180.png'];
+const CACHE = 'choo-v33';
+const SHELL = ['./', 'index.html', 'styles.css?v=33', 'config.js?v=33', 'js/app.js?v=33', 'js/core.js?v=33', 'js/store.js?v=33', 'js/google.js?v=33', 'js/demo.js?v=33', 'manifest.webmanifest', 'icons/icon-180.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

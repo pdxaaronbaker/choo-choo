@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
-  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats,
-} from './core.js?v=32';
-import { auth } from './google.js?v=32';
-import { Store } from './store.js?v=32';
+  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, isCardio, isCardioName,
+} from './core.js?v=33';
+import { auth } from './google.js?v=33';
+import { Store } from './store.js?v=33';
 
 // ---------- setup ----------
 
@@ -486,6 +486,31 @@ function prevFor(e) {
   return { same, any, ref: same || (fair ? any : null) };
 }
 
+const cardioBox = (e) => `<label class="cardio-box"><input type="checkbox" data-act="cardio" ${isCardio(e) ? 'checked' : ''}> Cardio / intervals <span class="muted small">(minutes and miles, no sets)</span></label>`;
+
+// Cardio card: minutes, miles, notes. No sets, PRs or overload.
+function cardioCard(e, i) {
+  const last = e.name ? store.history.lastCardio(e.name, draft.date) : null;
+  const lastTxt = last ? `Last ${niceShort(last.session.date)}: ${[last.ex.min && `${last.ex.min} min`, last.ex.mi && `${last.ex.mi} mi`].filter(Boolean).join(' · ')}${last.ex.notes ? ` · ${esc(last.ex.notes)}` : ''}` : '';
+  const name = mode === 'plan'
+    ? exercisePicker(e, i)
+    : `<span class="ex-title">${esc(e.name) || 'Cardio'}</span><span class="chip t-run small-chip">Cardio</span>`;
+  return `<div class="card ex cardio" data-i="${i}">
+    <div class="ex-head"><span class="ex-num">${i + 1}</span>${name}</div>
+    ${mode === 'plan' ? cardioBox(e) : ''}
+    ${lastTxt ? `<div class="last muted small">${lastTxt}</div>` : ''}
+    <div class="cardio-fields">
+      <label><span class="lbl">Minutes</span><input data-f="min" inputmode="decimal" value="${esc(e.min || '')}" placeholder="${esc(last && last.ex.min ? last.ex.min : 'min')}"></label>
+      <label><span class="lbl">Miles</span><input data-f="mi" inputmode="decimal" value="${esc(e.mi || '')}" placeholder="${esc(last && last.ex.mi ? last.ex.mi : 'optional')}"></label>
+    </div>
+    <input class="ex-notes" data-f="notes" value="${esc(e.notes)}" placeholder="Notes (level, incline, intervals)">
+    ${mode === 'plan' ? `<div class="plan-row"><span class="spacer"></span>
+      <button class="btn small" data-act="up" ${i === 0 ? 'disabled' : ''}>↑</button>
+      <button class="btn small" data-act="down" ${i === draft.exercises.length - 1 ? 'disabled' : ''}>↓</button>
+      <button class="btn small danger" data-act="del">✕</button></div>` : ''}
+  </div>`;
+}
+
 let swipeOpen = null; // index of the card showing Skip / Delete
 
 function exerciseCard(e, i) {
@@ -494,6 +519,7 @@ function exerciseCard(e, i) {
       <div class="ex-head"><span class="ex-num">${i + 1}</span><b class="ex-title">${esc(e.name) || 'Exercise'}</b></div>
       <div class="swipe-actions">
         ${e.skipped ? '<button class="btn" data-act="unskip">Not skipped</button>' : '<button class="btn skip" data-act="skip">Skip this session</button>'}
+        <button class="btn" data-act="cardio">${isCardio(e) ? 'Make strength' : 'Make cardio'}</button>
         <button class="btn danger-fill" data-act="delex">Delete</button>
         <button class="btn ghost" data-act="swipeclose">Cancel</button>
       </div>
@@ -506,6 +532,9 @@ function exerciseCard(e, i) {
       <div class="inline skip-row"><span class="muted small">Skipped this session. Not counted in history.</span><button class="btn small link" data-act="unskip">Undo</button></div>
     </div>`;
   }
+  // A planned walk / stair stepper with nothing logged becomes cardio.
+  if (!e.kind && e.name && isCardioName(e.name) && !hasData(e)) { e.kind = 'cardio'; e.sets = []; saveDraft(); }
+  if (isCardio(e)) return cardioCard(e, i);
   const { same, any, ref } = prevFor(e);
   const head = `<div class="ex-head">
       <span class="ex-num">${i + 1}</span>
@@ -518,6 +547,7 @@ function exerciseCard(e, i) {
   if (mode === 'plan') {
     const nW = warmups(e).length, nS = working(e).length;
     return `<div class="card ex" data-i="${i}">${head}
+      ${cardioBox(e)}
       <div class="last">${lastLine(same, any, e)}</div>
       <div class="plan-row">
         <span class="lbl">Warm-up</span>
@@ -1059,6 +1089,16 @@ function bindSession() {
       if (!n) return;
       if (exKey(n) !== exKey(e.name)) e.variation = act === 'pickname' ? btn.dataset.v : '';
       e.name = n; nameOpen = null;
+      if (!isCardio(e) && isCardioName(n) && !hasData(e)) { e.kind = 'cardio'; e.sets = []; }
+    } else if (act === 'cardio') {
+      if (isCardio(e)) {
+        delete e.kind; delete e.min; delete e.mi;
+        e.sets = [{ w: '', r: '' }, { w: '', r: '' }, { w: '', r: '' }];
+      } else {
+        if (hasData(e) && !confirm(`Make ${e.name || 'this'} cardio? Its logged sets will be cleared.`)) return rerenderCard(i);
+        e.kind = 'cardio'; e.sets = [];
+      }
+      swipeOpen = null;
     } else if (act === 'swipeclose') {
       swipeOpen = null;
     } else if (act === 'skip') {

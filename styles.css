@@ -246,3 +246,11 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .ex.skipped { opacity: 0.6; }
 .ex.skipped .ex-title { text-decoration: line-through; }
 .skip-row { justify-content: space-between; margin-top: 6px; }
+/* cardio exercises */
+.cardio-box { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; font-size: 15px; }
+.cardio-box input { width: 22px; height: 22px; accent-color: var(--accent); }
+.cardio-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
+.cardio-fields label { display: grid; gap: 4px; }
+.cardio-fields input { height: 44px; font-size: 18px; text-align: center; }
+.ex.cardio .ex-head .chip { margin-left: 4px; }
+.small-chip { font-size: 12px; padding: 2px 8px; }

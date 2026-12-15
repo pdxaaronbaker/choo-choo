@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats } from '../js/core.js?v=4';
+import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats, isCardioName } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -210,5 +210,23 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   eq(h.original('2999-04-01', 'PM').exercises.length, 2, 'Copy source still has skipped exercise');
   eq(cloneStructure(h.original('2999-04-01', 'PM'), '2999-04-08', 'PM').exercises.map((e) => !!e.skipped), [false, false], 'Copy resets skipped');
   eq(h.records('Walk', '', undefined, '3000-01-01'), null, 'Skipped never counts toward records');
+}
+
+// ---------- cardio ----------
+{
+  eq(['Walk', 'Stair stepper', 'Incline walk', 'Seated low-row', 'Core', 'Kettlebell / club swings', 'Bike'].map(isCardioName), [true, true, true, false, false, false, true], 'Cardio names');
+  const sess = { date: '2999-05-01', slot: 'PM', type: 'Strength: Push', exercises: [
+    { name: 'Bench', variation: 'BB', sets: [{ w: '200', r: '5' }] },
+    { name: 'Stair stepper', variation: '', kind: 'cardio', min: '15', mi: '', notes: 'level 8', sets: [] },
+  ] };
+  const rows = sessionToRows(sess, 'T');
+  eq(rows[2].slice(5, 14), ['Stair stepper', '', 'Cardio', '15 min', '', 'level 8', 'T', 'Compound Solana Beach', 'Cardio'], 'Cardio row: one readable row');
+  const back = parseAppRows(rows.map((r) => r.map(String)))[0].exercises[1];
+  eq([back.kind, back.min, back.mi, back.notes, back.sets.length], ['cardio', '15', '', 'level 8', 0], 'Cardio round trip');
+  const h = new History([parseAppRows(rows.map((r) => r.map(String)))[0]]);
+  eq(h.lastCardio('Stair stepper', '3000-01-01').ex.min, '15', 'Last cardio');
+  eq(h.records('Stair stepper', '', undefined, '3000-01-01'), null, 'Cardio never counts as strength records');
+  const c = cloneStructure({ exercises: [{ name: 'Walk', variation: '', sets: [{ w: '', r: '' }] }, { name: 'Core', variation: 'Cable crunch', sets: [{ w: '90', r: '12' }] }] }, '2999-05-08', 'PM');
+  eq(c.exercises.map((e) => e.kind || 'strength'), ['cardio', 'strength'], 'Copy turns an empty Walk into cardio, Core stays strength');
 }
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');
