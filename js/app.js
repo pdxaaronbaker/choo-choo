@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey,
-} from './core.js?v=25';
-import { auth } from './google.js?v=25';
-import { Store } from './store.js?v=25';
+} from './core.js?v=27';
+import { auth } from './google.js?v=27';
+import { Store } from './store.js?v=27';
 
 // ---------- setup ----------
 
@@ -15,6 +15,16 @@ cfg.demo = !cfg.clientId || params.has('demo');
 const redirect = auth.handleRedirect();
 const store = new Store(cfg);
 const $app = document.getElementById('app');
+// Keep the session title bar pinned right under the header, whatever its
+// real height is on this phone (notch / Dynamic Island).
+const setTopH = () => {
+  const h = document.querySelector('.top');
+  if (h) document.documentElement.style.setProperty('--top-h', h.getBoundingClientRect().height + 'px');
+};
+setTopH();
+if (window.ResizeObserver && document.querySelector('.top')) new ResizeObserver(setTopH).observe(document.querySelector('.top'));
+window.addEventListener('resize', setTopH);
+window.addEventListener('orientationchange', () => setTimeout(setTopH, 300));
 const $status = document.getElementById('status');
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

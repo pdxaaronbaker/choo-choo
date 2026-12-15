@@ -32,7 +32,7 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: tr
 
 .top {
   position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center;
-  padding: calc(var(--safe-top) + 8px) 16px 8px; background: rgba(17, 19, 23, 0.92); backdrop-filter: blur(8px);
+  padding: calc(var(--safe-top) + 8px) 16px 8px; background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 .brand { font-weight: 800; letter-spacing: 0.08em; }
@@ -65,7 +65,7 @@ main { padding: 12px 12px calc(80px + var(--safe-bot)); max-width: 640px; margin
 .btn.block { display: block; width: 100%; margin: 8px 0; text-align: left; }
 
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
-.bar.sticky { position: sticky; top: calc(var(--safe-top) + 45px); background: var(--bg); z-index: 5; padding: 4px 0; }
+.bar.sticky { position: sticky; top: var(--top-h, calc(var(--safe-top) + 45px)); background: var(--bg); z-index: 5; padding: 4px 0; }
 .bar-title { font-weight: 700; font-size: 17px; text-align: center; flex: 1; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .row-actions.tight { margin: 6px 0 2px; }
