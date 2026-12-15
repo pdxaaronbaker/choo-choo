@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>ui test 12</title>
+<style>body{margin:0}iframe{width:390px;height:1000px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Empty future push session: Plan screen lists past push days; copying fills it.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const shot = location.search.includes('shot');
+(async () => {
+  localStorage.clear();
+  const t = new Date(); t.setDate(t.getDate() + 2); const day = iso(t);
+  const seed = [{ date: day, slot: 'AM', type: 'Strength: Push', miles: '', notes: '', location: '', done: false, exercises: [] }];
+  localStorage.setItem('cc.app', JSON.stringify(seed));
+  localStorage.setItem('cc.dirty', JSON.stringify([day + '|AM']));
+  f.src = `../index.html?demo=1#/s/${day}/AM`; await wait(1500);
+  const D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const txt = (el) => el.textContent.trim().replace(/\s+/g, ' ');
+  try {
+    log('past days card: ' + !!q('#pastDays') + ' | buttons: ' + qa('#pastDays [data-copy]').length);
+    log('first: ' + txt(q('#pastDays [data-copy]')));
+    if (shot) return;
+    qa('#pastDays .older-day')[0].click(); await wait(400);
+    log('after copy: card gone ' + !q('#pastDays') + ' | exercises: ' + qa('.ex').length + ' | first: ' + txt(q('.ex-name-btn')));
+    const stored = JSON.parse(localStorage.getItem('cc.app')).find((x) => x.date === day);
+    log('saved exercises: ' + stored.exercises.length + ' | weights blank: ' + stored.exercises.every((e) => e.sets.every((s) => !s.r)));
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>

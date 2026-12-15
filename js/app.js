@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js?v=18';
-import { auth } from './google.js?v=18';
-import { Store } from './store.js?v=18';
+} from './core.js?v=20';
+import { auth } from './google.js?v=20';
+import { Store } from './store.js?v=20';
 
 // ---------- setup ----------
 
@@ -71,7 +71,13 @@ function goBack(fallback) {
 }
 // Swap the current screen without leaving it in the back stack (new -> session).
 function replaceTo(h) { replacing = true; location.replace(h); }
-store.on(() => { renderStatus(); if (route().name !== 's' && !dayEdit) render(); });
+store.on(() => {
+  renderStatus();
+  // The session screen keeps its draft, so it only redraws while still empty
+  // (past days to copy from may have just loaded).
+  const r = route().name;
+  if ((r !== 's' || (draft && !draft.exercises.length)) && !dayEdit) render();
+});
 window.addEventListener('online', () => store.sync());
 document.addEventListener('change', (ev) => {
   if (ev.target.matches('[data-older]') && ev.target.value && onTypePick) onTypePick(ev.target.value);
@@ -344,28 +350,42 @@ function repeatSession(key) {
 }
 
 // New session: pick slot and type, then copy the last workout of that type.
-function renderNew(date, slot = 'AM', type = '', locParam = '') {
-  date = date || todayISO();
-  const chosen = type ? displayType(type) : '';
-  const lift = chosen && isLiftType(chosen);
-  const loc = locParam || DEFAULT_LOCATION;
-  const lastSame = chosen ? store.history.lastOfType(chosen, date) : null;
+// Past days of the same workout type: the latest, plus up to 6 older ones
+// with a note on what was different from the latest.
+function pastDays(date, type) {
+  const lastSame = type ? store.history.lastOfType(type, date) : null;
   const others = [];
-  if (lift && lastSame) {
+  if (isLiftType(type) && lastSame) {
     for (const s of store.history.sessions) {
-      if (s.date >= date || normType(s.type) !== normType(chosen) || !s.exercises.some(hasData) || s === lastSame) continue;
+      if (s.date >= date || normType(s.type) !== normType(type) || !s.exercises.some(hasData) || s === lastSame) continue;
       others.push(s);
       if (others.length >= 6) break;
     }
   }
-  const link = (t, sl = slot) => `#/new/${date}/${sl}/${encodeURIComponent(t)}`;
-  onTypePick = (t) => go(link(t));
+  return { lastSame, others };
+}
+
+function pastDaysHtml(date, type) {
+  const { lastSame, others } = pastDays(date, type);
+  if (!lastSame) return '';
   const exNames = (s) => s.exercises.map((e) => esc(cleanName(e.name).replace(/^[A-Za-z]\d+\.\s*/, ''))).slice(0, 4).join(', ') + (s.exercises.length > 4 ? '…' : '');
   const diffLine = (s) => {
     const diff = sessionDiff(s, lastSame);
     if (!diff.length) return 'Same exercises and machines';
     return diff.slice(0, 4).map(esc).join(' · ') + (diff.length > 4 ? ` · +${diff.length - 4} more` : '');
   };
+  return `<button class="btn primary big" data-copy="${lastSame.date}|${lastSame.slot}">Copy last ${esc(shortType(type))} · ${nice(lastSame.date)}${isHome(sessionLoc(lastSame)) ? '' : ` @ ${esc(sessionLoc(lastSame))}`}<br><span class="small">${exNames(lastSame)}</span></button>
+    ${others.length ? `<label class="lbl">Or an older ${esc(shortType(type))} day. Shows what was different from ${niceShort(lastSame.date)}.</label>
+      ${others.map((s) => `<button class="btn block older-day" data-copy="${s.date}|${s.slot}"><b>${nice(s.date)}</b><span class="small diff">${diffLine(s)}</span></button>`).join('')}` : ''}`;
+}
+
+function renderNew(date, slot = 'AM', type = '', locParam = '') {
+  date = date || todayISO();
+  const chosen = type ? displayType(type) : '';
+  const lift = chosen && isLiftType(chosen);
+  const loc = locParam || DEFAULT_LOCATION;
+  const link = (t, sl = slot) => `#/new/${date}/${sl}/${encodeURIComponent(t)}`;
+  onTypePick = (t) => go(link(t));
   $app.innerHTML = `
     <div class="bar"><button class="btn ghost" data-back="#/week/${date}">‹</button><div class="bar-title">New · ${nice(date)}</div><span></span></div>
     <div class="card">
@@ -378,9 +398,7 @@ function renderNew(date, slot = 'AM', type = '', locParam = '') {
         <datalist id="dl-loc">${[...store.history.locations(), 'Hotel'].map((l) => `<option value="${esc(l)}">`).join('')}</datalist>` : ''}
     </div>
     ${chosen ? `<div class="card">
-      ${lastSame ? `<button class="btn primary big" data-copy="${lastSame.date}|${lastSame.slot}">Copy last ${esc(shortType(chosen))} · ${nice(lastSame.date)}${isHome(sessionLoc(lastSame)) ? '' : ` @ ${esc(sessionLoc(lastSame))}`}<br><span class="small">${exNames(lastSame)}</span></button>` : ''}
-      ${others.length ? `<label class="lbl">Or an older ${esc(shortType(chosen))} day. Shows what was different from ${niceShort(lastSame.date)}.</label>
-        ${others.map((s) => `<button class="btn block older-day" data-copy="${s.date}|${s.slot}"><b>${nice(s.date)}</b><span class="small diff">${diffLine(s)}</span></button>`).join('')}` : ''}
+      ${pastDaysHtml(date, chosen)}
       <button class="btn block" id="startEmpty">${lift ? 'Start empty' : 'Save'}</button>
     </div>` : ''}`;
   const locNow = () => { const el = document.getElementById('newLoc'); return lift ? ((el && el.value.trim()) || DEFAULT_LOCATION) : ''; };
@@ -426,6 +444,8 @@ function renderSession(date, slot, forceMode) {
       <input id="sLoc" list="dl-loc" value="${esc(sessionLoc(draft))}">
       <datalist id="dl-loc">${[...store.history.locations(), 'Hotel'].map((l) => `<option value="${esc(l)}">`).join('')}</datalist></div>
       ${isHome(sessionLoc(draft)) ? '' : '<p class="small muted">Away from your home gym: machines and cables only compare against past sessions here. Barbell, dumbbell and bodyweight compare everywhere.</p>'}` : ''}
+    ${isLiftType(draft.type) && !draft.exercises.length && pastDaysHtml(date, draft.type)
+      ? `<div class="card" id="pastDays"><label class="lbl">Start from a past ${esc(shortType(draft.type))} day</label>${pastDaysHtml(date, draft.type)}</div>` : ''}
     <div id="exlist">${draft.exercises.map((e, i) => exerciseCard(e, i)).join('')}</div>
     ${lift ? '<button class="btn block" id="addEx">+ Add exercise</button>' : ''}
     <div class="card">
@@ -687,6 +707,14 @@ function rerenderCard(i) {
 
 function bindSession() {
   $app.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { mode = b.dataset.mode; renderSession(draft.date, draft.slot); });
+  $app.querySelectorAll('#pastDays [data-copy]').forEach((b) => b.onclick = () => {
+    const [d, sl] = b.dataset.copy.split('|');
+    const src = store.history.sessions.find((x) => x.date === d && x.slot === sl && x.exercises.length);
+    if (!src) return;
+    draft.exercises = cloneStructure(src, draft.date, draft.slot, draft.type, sessionLoc(draft)).exercises;
+    saveDraft(true);
+    renderSession(draft.date, draft.slot);
+  });
 
   const exlist = document.getElementById('exlist');
   exlist.addEventListener('input', (ev) => {
