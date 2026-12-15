@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
-  isPortable, locKey, DEFAULT_LOCATION, sessionKey, cloneStructure,
+  isPortable, locKey, DEFAULT_LOCATION, warmups, working, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js?v=7';
-import { auth } from './google.js?v=7';
-import { Store } from './store.js?v=7';
+} from './core.js?v=8';
+import { auth } from './google.js?v=8';
+import { Store } from './store.js?v=8';
 
 // ---------- setup ----------
 
@@ -42,7 +42,9 @@ function typeClass(t) {
 }
 
 function setsLine(ex) {
-  return ex.sets.map(fmtSet).filter(Boolean).join(' · ');
+  const wu = warmups(ex).map(fmtSet).filter(Boolean);
+  const work = working(ex).map(fmtSet).filter(Boolean).join(' · ');
+  return (wu.length ? `(WU ${wu.join(', ')}) ` : '') + work;
 }
 
 // ---------- routing ----------
@@ -109,7 +111,7 @@ function renderRoute() {
   switch (r.name) {
     case 'month': return renderMonth(r.args[0]);
     case 'day': return renderDay(r.args[0]);
-    case 's': return renderSession(r.args[0], r.args[1]);
+    case 's': return renderSession(r.args[0], r.args[1], r.args[2]);
     case 'new': return renderNew(r.args[0], r.args[1], r.args[2], r.args[3]);
     case 'ex': return renderExercise(r.args[0], r.args[1]);
     case 'settings': return renderSettings();
@@ -148,7 +150,7 @@ function renderWeek(anchor) {
       <div class="day-body">${shown.length ? shown.map((s) => `
         <div class="sess-line"><span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(displayType(s.type) || 'Workout')}</span>
         <span class="muted small">${[s.exercises.length ? `${s.exercises.length} ex${s.exercises.some(hasData) ? '' : ' · planned'}` : '', s.miles ? `${esc(s.miles)} mi` : '', s.source === 'sheet' ? 'sheet' : ''].filter(Boolean).join(' · ')}</span></div>`).join('') : '<span class="muted small">Nothing planned</span>'}
-      </div></a>`;
+      </div>${workoutButton(d, shown)}</a>`;
   }
   html += '</div>';
   $app.innerHTML = html;
@@ -181,6 +183,16 @@ function renderMonth(ym) {
   }
   html += '</div>';
   $app.innerHTML = html;
+}
+
+// Right-side button on a week row: straight into workout mode for a lifting
+// session you've set up, or "Start" for a lifting day planned in the sheet.
+function workoutButton(d, shown) {
+  const app = shown.find((x) => x.source === 'app' && isLiftType(x.type) && x.exercises.length);
+  if (app) return `<button class="btn small go-btn" data-go="#/s/${d}/${app.slot}/log">Workout</button>`;
+  const planned = shown.find((x) => isLiftType(x.type) && !x.exercises.some(hasData) && d >= todayISO());
+  if (planned) return `<button class="btn small go-btn ghostish" data-go="#/new/${d}/${planned.slot}/${encodeURIComponent(displayType(planned.type))}">Start</button>`;
+  return '';
 }
 
 function weekMilesPill(start) {
@@ -352,13 +364,13 @@ function renderNew(date, slot = 'AM', type = '', locParam = '') {
 
 let mode = null;
 
-function renderSession(date, slot) {
+function renderSession(date, slot, forceMode) {
   const key = sessionKey(date, slot);
   const saved = store.get(key);
   if (!saved) { go(`#/new/${date}/${slot}`); return; }
   if (!draft || sessionKey(draft.date, draft.slot) !== key) {
     draft = JSON.parse(JSON.stringify(saved));
-    mode = date > todayISO() ? 'plan' : 'log';
+    mode = forceMode === 'log' || forceMode === 'plan' ? forceMode : date > todayISO() ? 'plan' : 'log';
   }
   const lift = isLiftType(draft.type) || draft.exercises.length;
   $app.innerHTML = `
@@ -418,11 +430,16 @@ function exerciseCard(e, i) {
     </div>`;
 
   if (mode === 'plan') {
+    const nW = warmups(e).length, nS = working(e).length;
     return `<div class="card ex" data-i="${i}">${head}
       <div class="last">${lastLine(same, any, e)}</div>
       <div class="plan-row">
+        <span class="lbl">Warm-up</span>
+        <button class="btn small" data-act="wuminus" ${nW ? '' : 'disabled'}>−</button><b>${nW}</b><button class="btn small" data-act="wuplus">+</button>
         <span class="lbl">Sets</span>
-        <button class="btn small" data-act="setminus">−</button><b>${e.sets.length}</b><button class="btn small" data-act="setplus">+</button>
+        <button class="btn small" data-act="setminus">−</button><b>${nS}</b><button class="btn small" data-act="setplus">+</button>
+      </div>
+      <div class="plan-row">
         <span class="spacer"></span>
         <button class="btn small" data-act="up" ${i === 0 ? 'disabled' : ''}>↑</button>
         <button class="btn small" data-act="down" ${i === draft.exercises.length - 1 ? 'disabled' : ''}>↓</button>
@@ -432,32 +449,68 @@ function exerciseCard(e, i) {
     </div>`;
   }
 
-  const rows = e.sets.map((s, j) => {
-    const p = ref ? ref.ex.sets[j] : null;
-    const cmp = compareSets(s, p);
-    return `<div class="set-row" data-j="${j}">
-      <span class="set-n">${j + 1}</span>
+  const best = e.name ? store.history.best(e.name, e.variation, curLoc(), draft.date) : null;
+  const rowHtml = (s, j) => {
+    const p = prevSet(e, j, ref);
+    const label = s.wu ? `W${kindIndex(e, j) + 1}` : `${kindIndex(e, j) + 1}`;
+    const cmp = s.wu ? null : compareSets(s, p);
+    const pr = !s.wu && isPR(s, best);
+    return `<div class="set-row ${s.wu ? 'wu' : ''} ${cmp === 'up' ? 'up' : ''}" data-j="${j}">
+      <span class="set-n">${label}</span>
       <button class="prev" data-act="fill" ${p ? '' : 'disabled'}>${esc(fmtSet(p)) || '–'}</button>
       <input class="w" data-s="w" inputmode="decimal" value="${esc(s.w)}" placeholder="${esc(p ? p.w : 'lb')}">
       <input class="r" data-s="r" inputmode="decimal" value="${esc(s.r)}" placeholder="${esc(p ? p.r : 'reps')}">
-      <span class="ind ${cmp || ''}">${cmp === 'up' ? '▲' : cmp === 'down' ? '▼' : cmp === 'same' ? '=' : ''}</span>
+      <span class="ind ${cmp || ''}">${indText(cmp, pr)}</span>
     </div>`;
-  }).join('');
+  };
+  const warmRows = e.sets.map((s, j) => (s.wu ? rowHtml(s, j) : '')).join('');
+  const workRows = e.sets.map((s, j) => (s.wu ? '' : rowHtml(s, j))).join('');
 
   return `<div class="card ex" data-i="${i}">${head}
     <div class="last">${lastLine(same, any, e)}</div>
     ${variationChips(e)}
+    <div class="section-lbl">Warm-up <button class="btn small link" data-act="wuplus">+ Warm-up</button>${warmups(e).length ? '<button class="btn small link" data-act="wuminus">− Warm-up</button>' : ''}</div>
+    ${warmRows ? `<div class="set-head"><span></span><span>Last</span><span>Weight</span><span>Reps</span><span></span></div>${warmRows}` : ''}
+    <div class="section-lbl">Working sets</div>
     <div class="set-head"><span>Set</span><span>Last${ref && ref !== same ? ' (other var.)' : ''}</span><span>Weight</span><span>Reps</span><span></span></div>
-    ${rows}
+    ${workRows}
     <div class="row-actions tight">
       <button class="btn small" data-act="setplus">+ Set</button>
-      ${e.sets.length > 1 ? '<button class="btn small" data-act="setminus">− Set</button>' : ''}
+      ${working(e).length > 1 ? '<button class="btn small" data-act="setminus">− Set</button>' : ''}
       <button class="btn small" data-act="bw">BW</button>
       ${ref ? '<button class="btn small" data-act="fillall">Copy last</button>' : ''}
     </div>
     <div class="summary">${summaryLine(e, ref)}</div>
     ${e.notes ? `<div class="small muted">${esc(e.notes)}</div>` : ''}
   </div>`;
+}
+
+// Position of set j among sets of the same kind (warm-up or working).
+function kindIndex(e, j) {
+  const wu = !!e.sets[j].wu;
+  let k = 0;
+  for (let x = 0; x < j; x++) if (!!e.sets[x].wu === wu) k++;
+  return k;
+}
+
+// The matching set from last time: warm-up 2 vs warm-up 2, set 3 vs set 3.
+function prevSet(e, j, ref) {
+  if (!ref) return null;
+  const list = e.sets[j].wu ? warmups(ref.ex) : working(ref.ex);
+  return list[kindIndex(e, j)] || null;
+}
+
+// Beats the best working set ever logged on this setup (before today).
+function isPR(s, best) {
+  if (!best || !String(s.w).trim() || !String(s.r).trim()) return false;
+  const p = topSet({ sets: [s] });
+  if (!p) return false;
+  return (p.w || 0) > (best.top.w || 0) || ((p.w || 0) === (best.top.w || 0) && (p.r || 0) > (best.top.r || 0));
+}
+
+function indText(cmp, pr) {
+  if (pr) return '<span class="pr">PR</span>';
+  return cmp === 'up' ? '▲' : cmp === 'down' ? '▼' : cmp === 'same' ? '=' : '';
 }
 
 // Variation suggestions: at home, everything you've used. Away, what you've
@@ -483,7 +536,7 @@ function lastLine(same, any, e) {
   if (any && (!same || any.session.date !== same.session.date || varKey(any.ex.variation) !== varKey(same.ex.variation))) {
     bits.push(`<div><span class="tag alt">Last · ${esc(any.ex.variation || 'no variation')}${atTag(any.session)}</span> ${niceShort(any.session.date)}: ${esc(setsLine(any.ex))}</div>`);
   }
-  const best = store.history.best(e.name, e.variation, loc);
+  const best = store.history.best(e.name, e.variation, loc, draft.date);
   if (best && same) bits.push(`<div class="muted small">Best on this variation: ${fmtNum(best.top.w)}×${fmtNum(best.top.r)} (${niceShort(best.date)})</div>`);
   if (!same && !any) bits.push('<div class="muted">First time logging this one.</div>');
   return bits.join('');
@@ -513,10 +566,10 @@ function summaryLine(e, ref) {
   else if ((a.w || 0) < (b.w || 0) || (a.r || 0) < (b.r || 0)) verdict = 'down';
   const pct = vb ? Math.round(((va - vb) / vb) * 100) : null;
   // Only compare volume once you've logged as many sets as last time.
-  const logged = e.sets.filter((s) => String(s.w).trim() && String(s.r).trim()).length;
+  const logged = working(e).filter((s) => String(s.w).trim() && String(s.r).trim()).length;
   return `<span class="ind ${verdict}">${verdict === 'up' ? '▲ Heavier' : verdict === 'down' ? '▼ Lighter' : '= Matched'}</span>
     top ${fmtNum(b.w)}×${fmtNum(b.r)} → <b>${fmtNum(a.w)}×${fmtNum(a.r)}</b>
-    ${pct !== null && isFinite(pct) && logged >= ref.ex.sets.filter((s) => s.w || s.r).length ? ` · volume ${pct >= 0 ? '+' : ''}${pct}%` : ''}`;
+    ${pct !== null && isFinite(pct) && logged >= working(ref.ex).filter((s) => s.w || s.r).length ? ` · volume ${pct >= 0 ? '+' : ''}${pct}%` : ''}`;
 }
 
 let saveT = null;
@@ -546,14 +599,18 @@ function bindSession() {
     if (ev.target.dataset.f) {
       e[ev.target.dataset.f] = ev.target.value;
     } else if (ev.target.dataset.s) {
-      const j = +ev.target.closest('.set-row').dataset.j;
+      const row = ev.target.closest('.set-row');
+      const j = +row.dataset.j;
       e.sets[j][ev.target.dataset.s] = ev.target.value;
       // update just this row's indicator and the summary, keep focus
       const { ref } = prevFor(e);
-      const cmp = compareSets(e.sets[j], ref ? ref.ex.sets[j] : null);
-      const ind = ev.target.closest('.set-row').querySelector('.ind');
+      const s = e.sets[j];
+      const cmp = s.wu ? null : compareSets(s, prevSet(e, j, ref));
+      const pr = !s.wu && isPR(s, e.name ? store.history.best(e.name, e.variation, curLoc(), draft.date) : null);
+      const ind = row.querySelector('.ind');
       ind.className = 'ind ' + (cmp || '');
-      ind.textContent = cmp === 'up' ? '▲' : cmp === 'down' ? '▼' : cmp === 'same' ? '=' : '';
+      ind.innerHTML = indText(cmp, pr);
+      row.classList.toggle('up', cmp === 'up');
       card.querySelector('.summary').innerHTML = summaryLine(e, ref);
     }
     saveDraft();
@@ -575,16 +632,29 @@ function bindSession() {
     const e = draft.exercises[i];
     const { ref } = prevFor(e);
     const act = btn.dataset.act;
-    if (act === 'setplus') e.sets.push({ w: e.sets.length ? e.sets[e.sets.length - 1].w : '', r: '' });
-    else if (act === 'setminus') { if (e.sets.length > 1 || mode === 'plan') e.sets.pop(); }
-    else if (act === 'fill') {
+    const lastOf = (list) => (list.length ? list[list.length - 1].w : '');
+    if (act === 'setplus') e.sets.push({ w: lastOf(working(e)), r: '' });
+    else if (act === 'setminus') {
+      const k = e.sets.map((s) => !s.wu).lastIndexOf(true);
+      if (k >= 0 && (working(e).length > 1 || mode === 'plan')) e.sets.splice(k, 1);
+    } else if (act === 'wuplus') {
+      e.sets.splice(warmups(e).length, 0, { w: '', r: '', wu: true });
+    } else if (act === 'wuminus') {
+      const n = warmups(e).length;
+      if (n) e.sets.splice(n - 1, 1);
+    } else if (act === 'fill') {
       const j = +btn.closest('.set-row').dataset.j;
-      const p = ref && ref.ex.sets[j];
-      if (p) e.sets[j] = { w: p.w, r: p.r };
+      const p = prevSet(e, j, ref);
+      if (p) e.sets[j] = { w: p.w, r: p.r, ...(e.sets[j].wu ? { wu: true } : {}) };
     } else if (act === 'fillall') {
-      if (ref) ref.ex.sets.forEach((p, j) => { if (!e.sets[j]) e.sets[j] = { w: '', r: '' }; if (!e.sets[j].w && !e.sets[j].r) e.sets[j] = { w: p.w, r: p.r }; });
+      if (ref) {
+        // add missing rows so the shape matches last time, then fill empties
+        while (warmups(e).length < warmups(ref.ex).length) e.sets.splice(warmups(e).length, 0, { w: '', r: '', wu: true });
+        while (working(e).length < working(ref.ex).length) e.sets.push({ w: '', r: '' });
+        e.sets.forEach((s, j) => { const p = prevSet(e, j, ref); if (p && !s.w && !s.r) { s.w = p.w; s.r = p.r; } });
+      }
     } else if (act === 'bw') {
-      e.sets.forEach((s) => { if (!s.w) s.w = 'BW'; });
+      e.sets.forEach((s) => { if (!s.wu && !s.w) s.w = 'BW'; });
     } else if (act === 'swap') {
       e.variation = btn.dataset.v;
     } else if (act === 'up' && i > 0) {

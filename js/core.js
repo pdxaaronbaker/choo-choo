@@ -117,7 +117,7 @@ export function parseTrainingPlan(rows) {
         const r = e.r[j] || '';
         if (w || r) sets.push({ w, r });
       }
-      return { name: cleanName(e.name), variation: cleanName(e.variation), sets, notes: '' };
+      return { name: cleanName(e.name), variation: cleanName(e.variation), sets: splitWarmups(sets), notes: '' };
     });
     const am = { slot: 'AM', type: day.am, miles: day.amMiles };
     const pm = { slot: 'PM', type: day.pm, miles: day.pmMiles };
@@ -178,6 +178,26 @@ export function parseTrainingPlan(rows) {
   return out;
 }
 
+// The old sheet packed warm-ups into Set 1: "0;45;90" with reps "10;8;8".
+// Split that into separate warm-up sets when it looks like a ramp: Set 1 has
+// several values, rises (or holds), and the next set is a single value.
+// Pairs like "195;285" repeated every set are two machines, not warm-ups.
+export function splitWarmups(sets) {
+  if (sets.length < 2) return sets;
+  const first = sets[0];
+  const ws = String(first.w || '').split(';').map((x) => x.trim());
+  if (ws.length < 2 || String(sets[1].w || '').includes(';')) return sets;
+  const nums = ws.map(parseWeight);
+  if (nums.some(isNaN)) return sets;
+  for (let i = 1; i < nums.length; i++) if (nums[i] < nums[i - 1]) return sets;
+  const rs = String(first.r || '').split(';').map((x) => x.trim());
+  const warm = ws.map((w, i) => ({ w, r: rs[i] ?? '', wu: true }));
+  return [...warm, ...sets.slice(1)];
+}
+
+export const warmups = (ex) => (ex.sets || []).filter((s) => s.wu);
+export const working = (ex) => (ex.sets || []).filter((s) => !s.wu);
+
 // ---------- Claude Testing tab (read/write) ----------
 
 export function parseAppRows(rows) {
@@ -204,14 +224,23 @@ export function parseAppRows(rows) {
     if (!s.type) s.type = cell(r, 2);
     if (!s.location) s.location = cell(r, 12);
     let ex = s.exercises[order - 1];
-    if (!ex) ex = s.exercises[order - 1] = { name, variation: cell(r, 6), notes: '', sets: [] };
-    const setNo = parseInt(cell(r, 7), 10);
-    if (setNo) ex.sets[setNo - 1] = { w: cell(r, 8), r: cell(r, 9) };
+    if (!ex) ex = s.exercises[order - 1] = { name, variation: cell(r, 6), notes: '', sets: [], warm: [] };
+    const setCell = cell(r, 7);
+    const wuNo = /^w(\d+)$/i.exec(setCell);
+    const setNo = parseInt(setCell, 10);
+    if (wuNo) ex.warm[+wuNo[1] - 1] = { w: cell(r, 8), r: cell(r, 9), wu: true };
+    else if (setNo) ex.sets[setNo - 1] = { w: cell(r, 8), r: cell(r, 9) };
     if (cell(r, 10)) ex.notes = cell(r, 10);
   }
   const out = [];
   for (const s of map.values()) {
-    s.exercises = s.exercises.filter(Boolean).map((e) => ({ ...e, sets: e.sets.map((x) => x || { w: '', r: '' }) }));
+    s.exercises = s.exercises.filter(Boolean).map(({ warm, ...e }) => ({
+      ...e,
+      sets: [
+        ...[...warm].map((x) => x || { w: '', r: '', wu: true }),
+        ...[...e.sets].map((x) => x || { w: '', r: '' }),
+      ],
+    }));
     out.push(s);
   }
   return sortSessions(out);
@@ -228,10 +257,12 @@ export function sessionToRows(s, stamp = new Date().toISOString()) {
   const rows = [[...base, toCell(s.miles), '', '', '', '', '', '', s.notes || '', stamp, loc]];
   s.exercises.forEach((e, i) => {
     const sets = e.sets.length ? e.sets : [null];
+    let wn = 0, sn = 0;
     sets.forEach((st, j) => {
+      const label = !st ? '' : st.wu ? `W${++wn}` : ++sn;
       rows.push([
         ...base, '', i + 1, cleanName(e.name), cleanName(e.variation),
-        st ? j + 1 : '', st ? toCell(st.w) : '', st ? toCell(st.r) : '',
+        label, st ? toCell(st.w) : '', st ? toCell(st.r) : '',
         j === 0 ? e.notes || '' : '', stamp, loc,
       ]);
     });
@@ -287,7 +318,7 @@ export function bestPair(set) {
 
 export function topSet(ex) {
   let best = null;
-  for (const s of ex.sets || []) {
+  for (const s of working(ex)) {
     const p = bestPair(s);
     if (!p) continue;
     if (!best || (p.w || 0) > (best.w || 0) || ((p.w || 0) === (best.w || 0) && (p.r || 0) > (best.r || 0))) best = p;
@@ -297,7 +328,7 @@ export function topSet(ex) {
 
 export function volume(ex) {
   let v = 0;
-  for (const s of ex.sets || []) for (const p of pairs(s)) if (!isNaN(p.w) && !isNaN(p.r)) v += (p.w || 0) * p.r;
+  for (const s of working(ex)) for (const p of pairs(s)) if (!isNaN(p.w) && !isNaN(p.r)) v += (p.w || 0) * p.r;
   return v;
 }
 
@@ -395,11 +426,11 @@ export class History {
     return [...m.values()];
   }
 
-  best(name, variation, location) {
+  best(name, variation, location, before) {
     const v = variation == null ? null : varKey(variation);
     const checkLoc = location !== undefined && !isPortable(variation);
     let best = null;
-    for (const it of this.entries(name)) {
+    for (const it of this.entries(name, before)) {
       if (v !== null && varKey(it.ex.variation) !== v) continue;
       if (checkLoc && History.loc(it.session) !== locKey(location)) continue;
       const t = topSet(it.ex);
@@ -474,7 +505,10 @@ export function cloneStructure(src, date, slot, type, location) {
         name: cleanName(e.name),
         variation: cleanName(e.variation),
         notes: '',
-        sets: Array.from({ length: Math.max(e.sets.length, 1) }, () => ({ w: '', r: '' })),
+        sets: [
+          ...warmups(e).map(() => ({ w: '', r: '', wu: true })),
+          ...Array.from({ length: Math.max(working(e).length, 1) }, () => ({ w: '', r: '' })),
+        ],
       })),
   };
 }

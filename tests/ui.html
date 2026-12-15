@@ -27,11 +27,11 @@ const step = parseInt(new URLSearchParams(location.search).get('stop') || '99', 
     log('route: ' + W.location.hash + ', exercise cards: ' + qa('.ex').length);
     log('first card last-line: ' + q('.ex .last').textContent.trim().replace(/\s+/g,' '));
     // type a heavier first working set
-    const w = qa('.ex')[0].querySelectorAll('.set-row input.w')[1], r = qa('.ex')[0].querySelectorAll('.set-row input.r')[1];
+    const w = qa('.ex')[0].querySelectorAll('.set-row:not(.wu) input.w')[0], r = qa('.ex')[0].querySelectorAll('.set-row:not(.wu) input.r')[0];
     w.value = '80'; w.dispatchEvent(new Event('input', { bubbles: true }));
     r.value = '7'; r.dispatchEvent(new Event('input', { bubbles: true }));
     await wait(100);
-    log('indicator set2: ' + qa('.ex')[0].querySelectorAll('.set-row .ind')[1].className + ' summary: ' + qa('.ex')[0].querySelector('.summary').textContent.trim().replace(/\s+/g,' '));
+    log('indicator set2: ' + qa('.ex')[0].querySelectorAll('.set-row:not(.wu) .ind')[0].className + ' summary: ' + qa('.ex')[0].querySelector('.summary').textContent.trim().replace(/\s+/g,' '));
     log('focus kept on reps input: ' + (D().activeElement === r || D().activeElement === D().body));
     if (step <= 3) return;
     // swap machine on exercise 1 and check last-line changes

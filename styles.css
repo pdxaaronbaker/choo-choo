@@ -163,3 +163,14 @@ select.older { width: 100%; background: var(--card2); color: var(--text); border
 .loc { color: var(--lift); }
 .loc-row { margin: 4px 0 8px; }
 .loc-row .lbl { min-width: 64px; }
+
+.day-row { align-items: center; }
+.go-btn { background: var(--accent); border-color: var(--accent); color: #1a0f05; white-space: nowrap; }
+.go-btn.ghostish { background: var(--card2); border-color: var(--accent); color: var(--accent); }
+.section-lbl { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin: 10px 0 2px; }
+.btn.link { background: none; border: none; color: var(--pull); min-height: 28px; padding: 2px 4px; text-transform: none; letter-spacing: 0; font-size: 13px; }
+.set-row.wu input { font-weight: 500; color: var(--muted); }
+.set-row.wu .set-n { font-size: 12px; }
+.set-row.up { background: rgba(62, 207, 142, 0.14); border-radius: 10px; }
+.set-row.up input { border-color: var(--up); color: var(--up); }
+.pr { background: #f5c542; color: #1a1300; border-radius: 6px; padding: 1px 4px; font-size: 10px; font-weight: 800; }

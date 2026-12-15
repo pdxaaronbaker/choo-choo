@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION } from '../js/core.js?v=4';
+import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -58,8 +58,8 @@ eq(compareSets({ w: 'BW', r: '15' }, { w: 'BW', r: '11' }), 'up', 'bodyweight re
 
 // Round trip through the Claude Testing row format
 const clone = cloneStructure(pushB, '2027-01-05', 'AM', 'Strength: Push', 'Hotel');
-clone.exercises[0].sets[0] = { w: '60;65', r: '12;10' };
-clone.exercises[0].sets[1] = { w: '80', r: '6' };
+eq(clone.exercises[0].sets.map(x => !!x.wu), [true, true, false, false, false, false], 'clone keeps 2 warm-ups + 4 working');
+clone.exercises[0].sets = [{ w: '0', r: '10', wu: true }, { w: '45', r: '8', wu: true }, { w: '80', r: '6' }, { w: '', r: '' }];
 clone.exercises[0].notes = 'felt good';
 clone.miles = '2';
 const rows = sessionToRows(clone, 'T');
@@ -67,7 +67,8 @@ const rows = sessionToRows(clone, 'T');
 const back = parseAppRows(rows.map(r => r.map(v => String(v))));
 eq(back.length, 1, 'round trip one session');
 eq(back[0].exercises.length, clone.exercises.length, 'round trip exercise count');
-eq(back[0].exercises[0].sets.slice(0, 2), [{ w: '60;65', r: '12;10' }, { w: '80', r: '6' }], 'round trip sets');
+eq(back[0].exercises[0].sets.slice(0, 3), [{ w: '0', r: '10', wu: true }, { w: '45', r: '8', wu: true }, { w: '80', r: '6' }], 'round trip warm-ups + working');
+eq(rows.filter(r => r[5] === 'Compound Chest').map(r => r[7]), ['W1', 'W2', 1, 2], 'Set column: W1, W2, 1, 2');
 eq(back[0].exercises[0].notes, 'felt good', 'round trip notes');
 eq([back[0].type, back[0].miles, back[0].location], ['Strength: Push', '2', 'Hotel'], 'round trip type + miles + location');
 eq(back[0].exercises[0].sets.length, clone.exercises[0].sets.length, 'empty planned sets survive');
@@ -102,5 +103,16 @@ const olderPush = h.sessions.find(s => s !== lastPush && s.type === 'Strength: P
 const d = sessionDiff(olderPush, lastPush);
 eq(d.includes('Compound Chest: Barbell bench') && d.some(x => x.startsWith('Overhead press:')), true, 'diff names swapped machines: ' + d.join(' · '));
 eq(sessionDiff(lastPush, lastPush), [], 'same session has no diff');
+
+// ----- warm-ups from the old sheet -----
+eq(splitWarmups([{ w: '0;45;90', r: '10;8;8' }, { w: '135', r: '5' }]).map(x => [x.w, x.r, !!x.wu]),
+   [['0', '10', true], ['45', '8', true], ['90', '8', true], ['135', '5', false]], 'Set 1 ramp splits into warm-ups');
+eq(splitWarmups([{ w: '195;285', r: '12;12' }, { w: '195;285', r: '12;12' }]).length, 2, 'paired machines are not warm-ups');
+eq(splitWarmups([{ w: '115', r: '8' }, { w: '115;45', r: '8:10' }]).length, 2, 'drop set later is untouched');
+eq(splitWarmups([{ w: '90;180', r: '10;10' }]).length, 1, 'single packed set left alone');
+const bench = h.last('Compound Chest', 'Barbell bench', '2999-01-01');
+eq([warmups(bench.ex).length, working(bench.ex).length, topSet(bench.ex).w], [3, 4, 225], 'bench: 3 warm-ups, 4 working, top 225');
+const hack = h.last('Compound Quad focus', 'Hack squat', '2999-01-01');
+eq(warmups(hack.ex).map(x => x.w), ['0', '90', '180'], 'hack squat warm-ups');
 
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');

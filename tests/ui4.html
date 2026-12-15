@@ -1,0 +1,54 @@
+<!doctype html><meta charset="utf-8"><title>ui test 4</title>
+<style>body{margin:0}iframe{width:390px;height:1500px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Week Workout button, warm-up sections, green rows, PR tag (demo mode).
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const stop = parseInt(new URLSearchParams(location.search).get('stop') || '99', 10);
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+(async () => {
+  localStorage.clear();
+  const t = new Date(); t.setDate(t.getDate() + 1); const tomorrow = iso(t);
+  f.src = `../index.html?demo=1#/new/${tomorrow}/PM/Strength%3A%20Push`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  try {
+    q('[data-copy]').click(); await wait(300);
+    W.location.hash = '#/week/' + tomorrow; await wait(300);
+    const btn = q('.go-btn');
+    log('week button: ' + (btn ? btn.textContent + ' -> ' + btn.dataset.go : 'MISSING'));
+    if (stop <= 1) return;
+    btn.click(); await wait(400);
+    log('route: ' + W.location.hash + ' | mode on: ' + q('[data-mode].on').textContent);
+    const c0 = qa('.ex')[0];
+    log('sections: ' + [...c0.querySelectorAll('.section-lbl')].map(x => x.firstChild.textContent.trim()).join(' / '));
+    log('warm-up rows: ' + [...c0.querySelectorAll('.set-row.wu')].map(r => r.querySelector('.set-n').textContent + ' last ' + r.querySelector('.prev').textContent).join(', '));
+    log('working rows: ' + [...c0.querySelectorAll('.set-row:not(.wu)')].map(r => r.querySelector('.set-n').textContent + ' last ' + r.querySelector('.prev').textContent).join(', '));
+    // heavier first working set -> green; and beyond best ever -> PR
+    const row = c0.querySelector('.set-row:not(.wu)');
+    const w = row.querySelector('input.w'), r = row.querySelector('input.r');
+    w.value = '80'; w.dispatchEvent(new Event('input', { bubbles: true }));
+    r.value = '9'; r.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(100);
+    log('row 1 classes: ' + row.className + ' | indicator: ' + row.querySelector('.ind').textContent);
+    const row2 = c0.querySelectorAll('.set-row:not(.wu)')[1];
+    const w2 = row2.querySelector('input.w'), r2 = row2.querySelector('input.r');
+    w2.value = '70'; w2.dispatchEvent(new Event('input', { bubbles: true })); r2.value = '10'; r2.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(100);
+    log('row 2 (matched) classes: ' + row2.className + ' | indicator: ' + row2.querySelector('.ind').textContent);
+    // warm-up typing never goes green
+    const wrow = c0.querySelector('.set-row.wu'); const ww = wrow.querySelector('input.w');
+    ww.value = '999'; ww.dispatchEvent(new Event('input', { bubbles: true })); await wait(50);
+    log('warm-up row green? ' + wrow.classList.contains('up'));
+    ww.value = '60'; ww.dispatchEvent(new Event('input', { bubbles: true }));
+    if (stop <= 2) return;
+    c0.querySelector('[data-act="wuplus"]').click(); await wait(100);
+    log('after + warm-up: ' + qa('.ex')[0].querySelectorAll('.set-row.wu').length + ' warm-ups');
+    await wait(3500);
+    const sheet = JSON.parse(W.localStorage.getItem('cc.demoSheet') || '[]');
+    log('sheet set labels for Compound Chest: ' + sheet.filter(x => x[5] === 'Compound Chest').map(x => x[7] + '=' + x[8] + 'x' + x[9]).join(' '));
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>
