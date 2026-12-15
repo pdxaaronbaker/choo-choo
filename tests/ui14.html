@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><title>ui test 14</title>
+<style>body{margin:0}iframe{width:390px;height:844px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Press-and-hold reorder: hold a header, drag, drop. Quick taps and moves don't trigger it.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const shot = location.search.includes('shot');
+(async () => {
+  localStorage.clear();
+  const t = new Date(); t.setDate(t.getDate() + 2); const day = iso(t);
+  f.src = `../index.html?demo=1#/new/${day}/AM/Strength%3A%20Push`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const names = () => qa('.ex .ex-head').map((h) => h.textContent.trim().replace(/\s+/g, ' ').replace(/^\d+ /, '').replace('▾', '')).join(' | ');
+  const mouse = (type, el, y, target = el) => { const r = el.getBoundingClientRect(); target.dispatchEvent(new W.MouseEvent(type, { bubbles: true, button: 0, clientX: r.left + 40, clientY: y ?? r.top + r.height / 2 })); };
+  const mid = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+  try {
+    q('[data-copy]').click(); await wait(400);
+    W.location.hash = W.location.hash.replace(/\/(plan|log)$/, '') + '/log'; await wait(500);
+    log('before: ' + names());
+    // quick tap: no reorder mode
+    let h = qa('.ex-head')[0];
+    mouse('mousedown', h); await wait(100); mouse('mouseup', h, undefined, W);
+    log('quick tap reordering: ' + q('#exlist').classList.contains('reordering'));
+    // hold then move a lot early: cancels (that's a scroll)
+    mouse('mousedown', h); await wait(50); mouse('mousemove', h, mid(h) + 40, W); await wait(500);
+    log('moved before hold, reordering: ' + q('#exlist').classList.contains('reordering'));
+    mouse('mouseup', h, undefined, W); await wait(50);
+    // real hold + drag card 1 below card 3
+    h = qa('.ex-head')[0];
+    mouse('mousedown', h); await wait(500);
+    log('after hold, reordering: ' + q('#exlist').classList.contains('reordering') + ' | lifted: ' + !!q('.ex.lifted'));
+    const third = qa('.ex')[2];
+    mouse('mousemove', h, mid(third) + 5, W); await wait(100);
+    if (shot) return;
+    mouse('mouseup', h, undefined, W); await wait(400);
+    log('after drop: ' + names());
+    const saved = JSON.parse(localStorage.getItem('cc.app')).find((x) => x.date === day);
+    log('saved order: ' + saved.exercises.map((e) => e.name).slice(0, 4).join(' | '));
+    log('cards expanded again: ' + !q('#exlist').classList.contains('reordering') + ' | set rows: ' + qa('.set-row').length);
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>

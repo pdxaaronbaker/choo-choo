@@ -218,3 +218,12 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .po { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card2); color: var(--muted); font-size: 14px; font-weight: 600; }
 .po.ontrack { color: var(--text); border-color: #3d6b4c; }
 .po.reached { background: #1f6b3a; border-color: #2e9b55; color: #fff; }
+/* press-and-hold reorder */
+.ex-head { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.ex-head::after { content: '⋮⋮'; margin-left: auto; color: var(--muted); font-size: 14px; letter-spacing: -2px; padding: 0 4px; }
+#exlist.reordering .ex > :not(.ex-head) { display: none; }
+#exlist.reordering .ex { padding: 10px 12px; margin: 6px 0; transition: none; }
+#exlist.reordering .ex-head::after { color: var(--text); }
+.ex.lifted { border-color: var(--accent); box-shadow: 0 8px 24px rgba(0,0,0,0.5); transform: scale(1.02); background: var(--card2); }
+.ex-head::after { order: 1; }
+.ex-head .name-panel { order: 2; }

@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus,
-} from './core.js?v=22';
-import { auth } from './google.js?v=22';
-import { Store } from './store.js?v=22';
+} from './core.js?v=24';
+import { auth } from './google.js?v=24';
+import { Store } from './store.js?v=24';
 
 // ---------- setup ----------
 
@@ -723,6 +723,103 @@ function rerenderCard(i) {
   el.replaceWith(tmp.firstElementChild);
 }
 
+// ---------- press-and-hold to reorder exercises ----------
+// Hold an exercise's header for ~0.4s, then drag. While dragging, every card
+// shrinks to its header so the whole list fits; release to drop.
+const HOLD_MS = 400, MOVE_CANCEL = 10;
+let swallowClick = false;
+
+function bindReorder(exlist) {
+  let timer = null, startX = 0, startY = 0, drag = null, lastY = 0, raf = 0;
+
+  const cancelHold = () => { clearTimeout(timer); timer = null; };
+  const cards = () => [...exlist.querySelectorAll('.ex')];
+
+  const begin = (card) => {
+    timer = null;
+    if (draft.exercises.length < 2) return;
+    exlist.classList.add('reordering');
+    card.classList.add('lifted');
+    // keep the lifted card under the finger after everything shrinks
+    const after = card.getBoundingClientRect();
+    window.scrollBy(0, after.top + after.height / 2 - lastY);
+    drag = { card };
+    autoScroll();
+  };
+
+  const moveTo = (y) => {
+    lastY = y;
+    if (!drag) return;
+    for (const c of cards()) {
+      if (c === drag.card) continue;
+      const r = c.getBoundingClientRect();
+      if (y > r.top && y < r.bottom) {
+        exlist.insertBefore(drag.card, y < r.top + r.height / 2 ? c : c.nextSibling);
+        cards().forEach((x, k) => { const n = x.querySelector('.ex-num'); if (n) n.textContent = k + 1; });
+        break;
+      }
+    }
+  };
+
+  const autoScroll = () => {
+    if (!drag) return;
+    const edge = 90, bottom = window.innerHeight - 120;
+    if (lastY < edge) window.scrollBy(0, -8);
+    else if (lastY > bottom) window.scrollBy(0, 8);
+    moveTo(lastY);
+    raf = requestAnimationFrame(autoScroll);
+  };
+
+  const finish = () => {
+    cancelHold();
+    if (!drag) return;
+    cancelAnimationFrame(raf);
+    const order = cards().map((c) => +c.dataset.i);
+    const moved = order.some((v, k) => v !== k);
+    drag = null;
+    swallowClick = true; setTimeout(() => { swallowClick = false; }, 350);
+    if (moved) {
+      draft.exercises = order.map((k) => draft.exercises[k]);
+      varOpen = null; nameOpen = null;
+      saveDraft(true);
+    }
+    const y = window.scrollY;
+    renderSession(draft.date, draft.slot);
+    window.scrollTo(0, y);
+  };
+
+  const start = (target, x, y) => {
+    const head = target.closest('.ex-head');
+    if (!head || target.closest('input, select, textarea, .var-panel')) return;
+    startX = x; startY = y; lastY = y;
+    const card = head.closest('.ex');
+    timer = setTimeout(() => begin(card), HOLD_MS);
+  };
+
+  exlist.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length !== 1) return cancelHold();
+    start(ev.target, ev.touches[0].clientX, ev.touches[0].clientY);
+  }, { passive: true });
+  exlist.addEventListener('touchmove', (ev) => {
+    const t = ev.touches[0];
+    if (drag) { ev.preventDefault(); moveTo(t.clientY); return; }
+    if (timer && (Math.abs(t.clientX - startX) > MOVE_CANCEL || Math.abs(t.clientY - startY) > MOVE_CANCEL)) cancelHold();
+  }, { passive: false });
+  exlist.addEventListener('touchend', finish);
+  exlist.addEventListener('touchcancel', finish);
+  exlist.addEventListener('contextmenu', (ev) => { if (ev.target.closest('.ex-head')) ev.preventDefault(); });
+
+  // mouse, for testing on a computer
+  exlist.addEventListener('mousedown', (ev) => { if (ev.button === 0) start(ev.target, ev.clientX, ev.clientY); });
+  window.addEventListener('mousemove', (ev) => {
+    if (drag) { moveTo(ev.clientY); return; }
+    if (timer && (Math.abs(ev.clientX - startX) > MOVE_CANCEL || Math.abs(ev.clientY - startY) > MOVE_CANCEL)) cancelHold();
+  });
+  window.addEventListener('mouseup', finish);
+  // a hold that turned into a drag shouldn't also open the link or dropdown
+  exlist.addEventListener('click', (ev) => { if (swallowClick) { ev.preventDefault(); ev.stopPropagation(); } }, true);
+}
+
 function bindSession() {
   $app.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { mode = b.dataset.mode; renderSession(draft.date, draft.slot); });
   $app.querySelectorAll('#pastDays [data-copy]').forEach((b) => b.onclick = () => {
@@ -735,6 +832,7 @@ function bindSession() {
   });
 
   const exlist = document.getElementById('exlist');
+  bindReorder(exlist);
   exlist.addEventListener('input', (ev) => {
     const card = ev.target.closest('.ex');
     if (!card) return;
