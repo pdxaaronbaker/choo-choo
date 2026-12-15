@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=12">
+  <link rel="stylesheet" href="styles.css?v=13">
 </head>
 <body>
   <header class="top">
@@ -21,6 +21,7 @@
   </header>
   <main id="app"></main>
   <nav class="tabbar">
+    <a href="#/week" class="back-tab" data-back="#/week" aria-label="Go back">‹ Back</a>
     <a href="#/week" data-r="week">Week</a>
     <a href="#/month" data-r="month">Month</a>
     <a href="#/day" data-r="day">Today</a>
@@ -33,7 +34,7 @@
       if (m && !m.innerHTML.trim()) m.innerHTML = '<div class="card"><b>The app did not load.</b><p class="small">Usually an old copy is cached. Tap reload.</p><button class="btn primary block" onclick="caches && caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}).finally(function(){location.reload()})">Reload</button></div>';
     }, 4000);
   </script>
-  <script src="config.js?v=12"></script>
-  <script type="module" src="js/app.js?v=12"></script>
+  <script src="config.js?v=13"></script>
+  <script type="module" src="js/app.js?v=13"></script>
 </body>
 </html>

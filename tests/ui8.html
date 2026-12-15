@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>ui test 8</title>
+<style>body{margin:0}iframe{width:390px;height:844px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Bottom Back button: week -> day -> next day -> exercise history, then back out.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+(async () => {
+  localStorage.clear();
+  const t = new Date(); t.setDate(t.getDate() - 6); const d = iso(t);
+  f.src = `../index.html?demo=1#/week/${d}`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s);
+  const back = async () => { q('.back-tab').click(); await wait(400); return W.location.hash; };
+  try {
+    log('back dim at start: ' + q('.back-tab').classList.contains('off'));
+    q('.day-row').click(); await wait(400);
+    const dayHash = W.location.hash;
+    q('.bar .btn.ghost:last-child').click(); await wait(400); // next day arrow
+    log('path: week -> ' + dayHash + ' -> ' + W.location.hash);
+    log('back 1: ' + await back());
+    log('back 2: ' + await back() + ' | dim now: ' + q('.back-tab').classList.contains('off'));
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>

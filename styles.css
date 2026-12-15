@@ -206,3 +206,6 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .sess-line .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .sess-line .muted.small { white-space: nowrap; }
 .go-btn { flex: none; }
+
+.tabbar .back-tab { color: var(--text); }
+.tabbar .back-tab.off { color: var(--muted); opacity: 0.4; }

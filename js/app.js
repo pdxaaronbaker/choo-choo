@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js?v=12';
-import { auth } from './google.js?v=12';
-import { Store } from './store.js?v=12';
+} from './core.js?v=13';
+import { auth } from './google.js?v=13';
+import { Store } from './store.js?v=13';
 
 // ---------- setup ----------
 
@@ -120,6 +120,7 @@ window.addEventListener('unhandledrejection', (ev) => showError(ev.reason));
 
 function renderRoute() {
   const r = route();
+  document.querySelector('.back-tab')?.classList.toggle('off', navStack.length <= 1);
   renderStatus();
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.r === r.name || (r.name === 'week' && a.dataset.r === 'week')));
   if (!cfg.demo && !auth.token() && !store.sheetSessions.length) return renderSignIn();
