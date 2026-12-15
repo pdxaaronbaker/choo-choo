@@ -227,3 +227,12 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .ex.lifted { border-color: var(--accent); box-shadow: 0 8px 24px rgba(0,0,0,0.5); transform: scale(1.02); background: var(--card2); }
 .ex-head::after { order: 1; }
 .ex-head .name-panel { order: 2; }
+/* insights dropdown */
+.ins { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card2); }
+.ins-head { background: none; border: 0; color: var(--text); font: inherit; width: 100%; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 12px; text-align: left; font-size: 15px; min-height: 44px; }
+.ins-head .caret { margin-left: auto; color: var(--muted); }
+.ins-head .ind { font-size: 16px; }
+.ins-body { padding: 0 12px 10px; display: grid; gap: 6px; }
+.ins-row { display: grid; grid-template-columns: 1fr 1.3fr auto; gap: 8px; align-items: baseline; font-size: 14px; }
+.ins-row > span:first-child { color: var(--muted); }
+.ins-sub { margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }

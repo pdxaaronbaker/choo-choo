@@ -681,3 +681,28 @@ export function prOf(set, records) {
   if (most && p.r > most.r) return { kind: 'reps', prev: most };
   return null;
 }
+
+// ---------- insights ----------
+// Today's logged working sets vs the same sets last time (set 1 vs set 1...).
+// Mid-workout that means "so far"; extra sets today count in full.
+// Overall = weight x reps combined (volume load). For bodyweight-only work
+// (no added weight either day) it falls back to total reps.
+export function insightStats(cur, prev) {
+  const A = working(cur).map(loggedSet).filter(Boolean);
+  const Ball = prev ? working(prev).map(loggedSet).filter(Boolean) : [];
+  const B = Ball.slice(0, A.length);
+  const sum = (L, f) => L.reduce((t, p) => t + f(p), 0);
+  const pct = (a, b) => (b > 0 ? ((a - b) / b) * 100 : null);
+  const avgW = (L) => (L.length ? sum(L, (p) => p.w || 0) / L.length : 0);
+  const out = {
+    logged: A.length, lastSets: Ball.length,
+    reps: { cur: sum(A, (p) => p.r), last: sum(B, (p) => p.r) },
+    weight: { cur: avgW(A), last: avgW(B) },
+    volume: { cur: sum(A, (p) => (p.w || 0) * p.r), last: sum(B, (p) => (p.w || 0) * p.r) },
+  };
+  for (const k of ['reps', 'weight', 'volume']) { out[k].delta = out[k].cur - out[k].last; out[k].pct = pct(out[k].cur, out[k].last); }
+  const bwOnly = out.volume.cur === 0 && out.volume.last === 0;
+  out.basis = bwOnly ? 'reps' : 'volume';
+  out.overall = A.length && B.length ? out[out.basis].pct : null;
+  return out;
+}

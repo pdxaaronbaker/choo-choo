@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
-  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey,
-} from './core.js?v=27';
-import { auth } from './google.js?v=27';
-import { Store } from './store.js?v=27';
+  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats,
+} from './core.js?v=30';
+import { auth } from './google.js?v=30';
+import { Store } from './store.js?v=30';
 
 // ---------- setup ----------
 
@@ -548,8 +548,9 @@ function exerciseCard(e, i) {
       ${working(e).length > 1 ? '<button class="btn small" data-act="setminus">− Set</button>' : ''}
       ${ref ? '<button class="btn small" data-act="fillall">Copy last</button>' : ''}
     </div>
-    <div class="summary">${summaryLine(e, ref)}${prNotes(e)}</div>
+    <div class="summary">${prNotes(e)}</div>
     <div class="po-slot">${overloadBar(e, ref)}</div>
+    <div class="ins-slot">${insightsHtml(e, ref)}</div>
     ${e.notes ? `<div class="small muted">${esc(e.notes)}</div>` : ''}
   </div>`;
 }
@@ -713,6 +714,64 @@ function prNotes(e) {
   return lines.join('');
 }
 
+// ---------- insights dropdown (every exercise, even before any sets) ----------
+const insOpen = new Set(JSON.parse(localStorage.getItem('cc.insOpen') || '[]'));
+const insKey = (e) => movementKey(e.name, e.variation);
+function toggleInsights(e) {
+  const k = insKey(e);
+  insOpen.has(k) ? insOpen.delete(k) : insOpen.add(k);
+  localStorage.setItem('cc.insOpen', JSON.stringify([...insOpen]));
+}
+
+const signed = (n, digits = 0) => (n > 0 ? '+' : n < 0 ? '−' : '±') + fmtNum(Math.abs(+n.toFixed(digits)));
+const pctTxt = (p) => (p === null || !isFinite(p) ? '' : `${signed(p)}%`);
+const pctCls = (p) => (p === null || !isFinite(p) ? '' : p > 0.5 ? 'up' : p < -0.5 ? 'down' : 'same');
+
+function insightsHtml(e, ref) {
+  if (!e.name) return '';
+  const open = insOpen.has(insKey(e));
+  const st = insightStats(e, ref ? ref.ex : null);
+  const rec = store.history.records(e.name, e.variation, curLoc(), draft.date);
+  // header: overall at a glance
+  let head;
+  if (!ref) head = '<span class="muted">No previous session to compare</span>';
+  else if (st.overall === null) head = `<span class="muted">Overall vs last time: log a set to see it</span>`;
+  else head = `Overall <b class="ind ${pctCls(st.overall)}">${pctTxt(st.overall)}</b> <span class="muted small">${st.basis === 'reps' ? 'reps' : 'weight × reps'}${st.logged < st.lastSets ? `, first ${st.logged} of ${st.lastSets} sets` : ''}</span>`;
+  const btn = `<button class="ins-head" data-act="insights">${head}<span class="caret">${open ? '▴' : '▾'}</span></button>`;
+  if (!open) return `<div class="ins">${btn}</div>`;
+
+  const rows = [];
+  if (ref && st.logged) {
+    const row = (label, cur, last, delta, p, unit = '') => `<div class="ins-row"><span>${label}</span><span>${cur}${unit} <span class="muted">vs ${last}${unit}</span></span><b class="ind ${pctCls(p)}">${signed(delta, 1)}${unit}${pctTxt(p) ? ` (${pctTxt(p)})` : ''}</b></div>`;
+    if (st.basis !== 'reps') rows.push(row('Avg weight', fmtNum(+st.weight.cur.toFixed(1)), fmtNum(+st.weight.last.toFixed(1)), st.weight.delta, st.weight.pct, ' lbs'));
+    rows.push(row('Total reps', fmtNum(st.reps.cur), fmtNum(st.reps.last), st.reps.delta, st.reps.pct));
+    if (st.basis !== 'reps') rows.push(row('Volume', fmtNum(Math.round(st.volume.cur)), fmtNum(Math.round(st.volume.last)), Math.round(st.volume.delta), st.volume.pct, ' lbs'));
+    rows.push(`<div class="ins-row"><span>Sets</span><span>${st.logged} <span class="muted">vs ${st.lastSets}</span></span><b class="ind ${st.logged > st.lastSets ? 'up' : ''}">${st.logged > st.lastSets ? '+' + (st.logged - st.lastSets) : st.logged < st.lastSets ? `${st.lastSets - st.logged} to go` : 'matched'}</b></div>`);
+    const a = topSet(e), b = topSet(ref.ex);
+    if (a && b) rows.push(`<div class="ins-row"><span>Top set</span><span>${esc(fmtTop(b))} → <b>${esc(fmtTop(a))}</b></span><span></span></div>`);
+  } else if (ref) {
+    const b = topSet(ref.ex);
+    rows.push(`<div class="ins-row"><span>Last time</span><span>${working(ref.ex).filter(hasDataSet).length} sets · top ${esc(fmtTop(b))}</span><span class="muted small">${niceShort(ref.session.date)}</span></div>`);
+  }
+  // all-time records for this lift
+  if (rec) {
+    const heaviest = rec.reduce((m, x) => (x.w > m.w || (x.w === m.w && x.r > m.r) ? x : m), rec[0]);
+    const mostReps = rec.reduce((m, x) => (x.r > m.r || (x.r === m.r && x.w > m.w) ? x : m), rec[0]);
+    const at = (topSet(e) || (ref && topSet(ref.ex)) || heaviest);
+    const atW = at.w || 0;
+    const bestAt = rec.filter((x) => x.w >= atW - 0.01).reduce((m, x) => (!m || x.r > m.r ? x : m), null);
+    rows.push('<div class="ins-sub">All-time PRs</div>');
+    rows.push(`<div class="ins-row"><span>Heaviest</span><span>${esc(fmtTop(heaviest))}</span><span class="muted small">${niceShort(heaviest.date)}</span></div>`);
+    const atLbl = esc(fmtTop({ ...at, r: NaN }) || 'BW');
+    if (bestAt) rows.push(`<div class="ins-row"><span>Most reps at ${atLbl}${heaviest.w > atW + 0.01 ? '+' : ''}</span><span>${esc(fmtTop(bestAt))}</span><span class="muted small">${niceShort(bestAt.date)}</span></div>`);
+    else rows.push(`<div class="ins-row"><span>Most reps at ${atLbl}</span><span>New weight, no record yet</span><span></span></div>`);
+    if (mostReps !== bestAt && mostReps !== heaviest) rows.push(`<div class="ins-row"><span>Most reps</span><span>${esc(fmtTop(mostReps))}</span><span class="muted small">${niceShort(mostReps.date)}</span></div>`);
+    rows.push(`<div class="muted small">${rec.length} working sets on record across all names for this lift${curLoc() !== undefined && !isPortable(e.variation) ? ` at ${esc(curLoc())}` : ''}.</div>`);
+  } else rows.push('<div class="muted small">No records yet. Today sets the first ones.</div>');
+  return `<div class="ins open">${btn}<div class="ins-body">${rows.join('')}</div></div>`;
+}
+const hasDataSet = (s) => String(s.w || '').trim() || String(s.r || '').trim();
+
 function summaryLine(e, ref) {
   if (!hasData(e) || !ref) return '';
   const a = topSet(e), b = topSet(ref.ex);
@@ -874,7 +933,8 @@ function bindSession() {
       ind.className = 'ind ' + (cmp || '');
       ind.innerHTML = indText(cmp, pr);
       row.classList.toggle('up', cmp === 'up');
-      card.querySelector('.summary').innerHTML = summaryLine(e, ref) + prNotes(e);
+      card.querySelector('.summary').innerHTML = prNotes(e);
+      const ins = card.querySelector('.ins-slot'); if (ins) ins.innerHTML = insightsHtml(e, ref);
       const po = card.querySelector('.po-slot'); if (po) po.innerHTML = overloadBar(e, ref);
     }
     saveDraft();
@@ -948,6 +1008,8 @@ function bindSession() {
       if (!n) return;
       if (exKey(n) !== exKey(e.name)) e.variation = act === 'pickname' ? btn.dataset.v : '';
       e.name = n; nameOpen = null;
+    } else if (act === 'insights') {
+      toggleInsights(e); return rerenderCard(i);
     } else if (act === 'varopen') {
       varOpen = varOpen === i ? null : i; varExpanded = false; nameOpen = null;
     } else if (act === 'varmore') {

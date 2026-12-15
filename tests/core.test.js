@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey } from '../js/core.js?v=4';
+import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -177,5 +177,20 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   eq(prOf({ w: '90', r: '5', wu: true }, rec), null, 'PR: warm-up sets are never PRs');
   eq(prOf({ w: '90', r: '5' }, null), null, 'PR: no history, no PR');
   eq(h.best('Compound Chest', 'Incline DB', undefined, '2026-12-15').top.w, 85, 'Best uses all names of the lift');
+}
+
+// ---------- insights ----------
+{
+  const ex = (sets) => ({ name: 'X', variation: 'DB', sets: sets.map(([w, r, wu]) => ({ w: String(w), r: String(r), ...(wu ? { wu: true } : {}) })) });
+  const last = ex([[50, 15, 1], [55, 10], [55, 10], [55, 9], [55, 8]]);
+  const a = insightStats(ex([[60, 9], [60, 8]]), last);
+  eq([a.logged, a.lastSets, a.reps.cur, a.reps.last, a.weight.cur, a.weight.last], [2, 4, 17, 20, 60, 55], 'Insights: first 2 sets vs first 2 last time, warm-up ignored');
+  eq(Math.round(a.overall), -7, 'Insights: overall = weight x reps (1020 vs 1100)');
+  const b = insightStats(ex([[55, 10], [55, 10], [55, 9], [55, 8], [55, 6]]), last);
+  eq(Math.round(b.overall), 16, 'Insights: extra set counts in full (2365 vs 2035)');
+  const c = insightStats(ex([['', 12], ['', 10]]), ex([['', 10], ['', 10]]));
+  eq([c.basis, c.overall], ['reps', 10], 'Insights: bodyweight uses reps');
+  eq(insightStats(ex([]), last).overall, null, 'Insights: nothing logged yet');
+  eq(insightStats(ex([[60, 9]]), null).overall, null, 'Insights: no previous session');
 }
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');
