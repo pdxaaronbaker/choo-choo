@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName,
-} from './core.js?v=14';
-import { auth } from './google.js?v=14';
-import { Store } from './store.js?v=14';
+} from './core.js?v=15';
+import { auth } from './google.js?v=15';
+import { Store } from './store.js?v=15';
 
 // ---------- setup ----------
 
@@ -500,7 +500,7 @@ function exerciseCard(e, i) {
   const workRows = e.sets.map((s, j) => (s.wu ? '' : rowHtml(s, j))).join('');
 
   return `<div class="card ex" data-i="${i}">${head}
-    <div class="last">${lastLine(same, any, e)}</div>
+    <div class="last">${lastBrief(same, any, ref, e)}</div>
     <div class="section-lbl">Warm-up <button class="btn small link" data-act="wuplus">+ Warm-up</button>${warmups(e).length ? '<button class="btn small link" data-act="wuminus">− Warm-up</button>' : ''}</div>
     ${warmRows ? `<div class="set-head"><span></span><span>Last</span><span>Weight</span><span>Unit</span><span>Reps</span><span></span></div>${warmRows}` : ''}
     <div class="section-lbl">Working sets</div>
@@ -548,6 +548,19 @@ const atTag = (session) => {
   const l = sessionLoc(session);
   return curLoc() !== undefined && locKey(l) !== locKey(curLoc()) ? ` @ ${esc(l)}` : '';
 };
+
+// Workout mode: the Last column already shows the sets, so this is just one
+// short line saying where those numbers came from (and the best on record).
+function lastBrief(same, any, ref, e) {
+  if (!e.name) return '';
+  const loc = curLoc();
+  if (same) {
+    const best = store.history.best(e.name, e.variation, loc, draft.date);
+    return `<div class="muted small">Last ${niceShort(same.session.date)}${best ? ` · Best ${esc(fmtTop(best.top))} (${niceShort(best.date)})` : ''}</div>`;
+  }
+  if (ref) return `<div class="muted small">Last column is from <b>${esc(ref.ex.variation || 'no variation')}</b>${atTag(ref.session)}, ${niceShort(ref.session.date)}</div>`;
+  return lastLine(same, any, e);
+}
 
 function lastLine(same, any, e) {
   if (!e.name) return '';
