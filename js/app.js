@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, isCardio, isCardioName, normalizeGroups, groupLabels,
-} from './core.js?v=36';
-import { auth } from './google.js?v=36';
-import { Store } from './store.js?v=36';
+} from './core.js?v=37';
+import { auth } from './google.js?v=37';
+import { Store } from './store.js?v=37';
 
 // ---------- setup ----------
 
@@ -221,7 +221,10 @@ function renderMonth(ym) {
 // session you've set up, or "Start" for a lifting day planned in the sheet.
 function workoutButton(d, shown) {
   const app = shown.find((x) => x.source === 'app' && isLiftType(x.type) && x.exercises.length && !x.done);
-  if (app) return `<button class="btn small go-btn" data-go="#/s/${d}/${app.slot}/log">Start Workout</button>`;
+  if (app) {
+    const started = app.exercises.some((x) => hasData(x) || (isCardio(x) && (x.min || x.mi)));
+    return `<button class="btn small go-btn" data-go="#/s/${d}/${app.slot}/log">${started ? 'Resume' : 'Start Workout'}</button>`;
+  }
   // Plan only for future days. Today, an unplanned lift goes straight to the
   // set-up screen (copy last / start empty) under "Start Workout".
   const planned = shown.find((x) => isLiftType(x.type) && !x.done && !x.exercises.length && d >= todayISO());
@@ -458,6 +461,7 @@ function renderSession(date, slot, forceMode) {
       ? `<div class="card" id="pastDays"><label class="lbl">Start from a past ${esc(shortType(draft.type))} day</label>${pastDaysHtml(date, draft.type)}</div>` : ''}
     <div id="exlist">${draft.exercises.map((e, i) => exerciseCard(e, i)).join('')}</div>
     ${lift ? '<button class="btn block" id="addEx">+ Add exercise</button>' : ''}
+    ${lift && mode === 'plan' && draft.exercises.length ? '<button class="btn primary block" data-mode="log">Done planning · go to workout</button>' : ''}
     <div class="card">
       <div class="inline"><label class="lbl">Type</label><input id="sType" value="${esc(displayType(draft.type))}"></div>
       <div class="inline"><label class="lbl">Miles</label><input id="sMiles" inputmode="decimal" value="${esc(draft.miles)}"></div>
@@ -709,6 +713,46 @@ function exerciseOptions(type) {
   return { sameType, other };
 }
 
+// Every exercise name in history: how often it was used, its variations
+// and when it was last done. Feeds the search box in the name dropdown.
+let exIndexCache = null;
+function exerciseIndex() {
+  if (exIndexCache && exIndexCache.h === store.history) return exIndexCache.list;
+  const m = new Map();
+  for (const s of store.history.sessions) {
+    for (const x of s.exercises) {
+      const k = exKey(x.name);
+      if (!k) continue;
+      let it = m.get(k);
+      if (!it) m.set(k, it = { name: cleanName(x.name).replace(/^[A-Za-z]\d+\.\s*/, ''), key: k, count: 0, vars: new Map(), last: s.date, lastVar: x.variation || '', cardio: isCardio(x) });
+      it.count++;
+      const vk = varKey(x.variation);
+      if (vk) it.vars.set(vk, (it.vars.get(vk) || 0) + 1);
+    }
+  }
+  const list = [...m.values()];
+  exIndexCache = { h: store.history, list };
+  return list;
+}
+const normQ = (t) => (t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+function searchExercises(q) {
+  const words = normQ(q).split(' ').filter(Boolean).map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w));
+  if (!words.length) return [];
+  return exerciseIndex().filter((it) => { const n = normQ(it.name); return words.every((w) => n.includes(w)); })
+    .sort((a, b) => b.count - a.count || b.last.localeCompare(a.last));
+}
+const usageTxt = (it) => `${it.count}× · ${it.vars.size} variation${it.vars.size === 1 ? '' : 's'} · last ${niceShort(it.last)}`;
+
+function nameResults(q, i) {
+  const e = draft.exercises[i];
+  const hits = searchExercises(q).slice(0, 12);
+  const exact = hits.some((it) => it.key === exKey(q));
+  const opt = (it) => `<button class="var-opt ${it.key === exKey(e.name) ? 'sel' : ''}" data-act="pickname" data-n="${esc(it.name)}" data-v="${esc(it.lastVar)}">
+      <b>${esc(it.name)}</b><span class="muted small">${usageTxt(it)}</span></button>`;
+  return `${hits.length ? hits.map(opt).join('') : `<div class="muted small">Nothing in your history matches “${esc(q)}”.</div>`}
+    ${q.trim() && !exact ? `<button class="btn small block" data-act="nameadd">+ Add “${esc(q.trim())}” as a new exercise${hits.length ? ' (check the list above first)' : ''}</button>` : ''}`;
+}
+
 function exercisePicker(e, i) {
   const open = nameOpen === i;
   const btn = `<button class="var-btn ex-name-btn" data-act="nameopen">${esc(e.name) || '<span class="muted">Choose exercise</span>'}<span class="caret">${open ? '▴' : '▾'}</span></button>`;
@@ -721,15 +765,19 @@ function exercisePicker(e, i) {
   const allUsed = !top.length && sameType.length > 0;
   if (!top.length) { top = rest; rest = []; } // nothing new for this type: offer the rest
   const shown = nameExpanded ? top : top.slice(0, 8);
-  const opt = (v) => `<button class="var-opt ${exKey(v.name) === exKey(e.name) ? 'sel' : ''}" data-act="pickname" data-n="${esc(v.name)}" data-v="${esc(v.variation || '')}">
-      <b>${esc(v.name)}</b><span class="muted small">${niceShort(v.date)}${v.variation ? ' · ' + esc(v.variation) : ''}</span></button>`;
+  const idx = new Map(exerciseIndex().map((it) => [it.key, it]));
+  const opt = (v) => { const it = idx.get(exKey(v.name)); return `<button class="var-opt ${exKey(v.name) === exKey(e.name) ? 'sel' : ''}" data-act="pickname" data-n="${esc(v.name)}" data-v="${esc(v.variation || '')}">
+      <b>${esc(v.name)}</b><span class="muted small">${it ? usageTxt(it) : niceShort(v.date)}</span></button>`; };
   return `${btn}
     <div class="var-panel name-panel">
+      <input class="name-new name-search" type="search" placeholder="Search your exercises, or type a new one" autocomplete="off">
+      <div class="name-results" hidden></div>
+      <div class="name-recent">
       ${allUsed ? '<div class="muted small">Every past exercise for this type is already in this workout. From other workouts:</div>' : ''}
       ${shown.map(opt).join('') || '<div class="muted small">No past exercises yet. Add one below.</div>'}
       ${nameExpanded && rest.length ? `<div class="section-lbl">Other workouts</div>${rest.map(opt).join('')}` : ''}
-      <div class="inline add-var"><input class="name-new" placeholder="+ Add exercise (e.g. Cable fly)"><button class="btn small primary" data-act="nameadd">Add</button></div>
       ${top.length > 8 || rest.length ? `<button class="btn small link" data-act="namemore">${nameExpanded ? 'Show fewer' : 'Show all exercises'}</button>` : ''}
+      </div>
     </div>`;
 }
 
@@ -1065,6 +1113,13 @@ function bindSession() {
     if (!card) return;
     const i = +card.dataset.i;
     const e = draft.exercises[i];
+    if (ev.target.classList.contains('name-search')) {
+      const panel = ev.target.closest('.name-panel'), q = ev.target.value;
+      panel.querySelector('.name-results').hidden = !q.trim();
+      panel.querySelector('.name-recent').hidden = !!q.trim();
+      panel.querySelector('.name-results').innerHTML = q.trim() ? nameResults(q, i) : '';
+      return;
+    }
     if (ev.target.dataset.f) {
       e[ev.target.dataset.f] = ev.target.value;
     } else if (ev.target.dataset.s) {
@@ -1099,7 +1154,12 @@ function bindSession() {
   });
   exlist.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.target.classList.contains('var-new')) ev.target.closest('.ex').querySelector('[data-act="varadd"]').click();
-    if (ev.key === 'Enter' && ev.target.classList.contains('name-new')) ev.target.closest('.ex').querySelector('[data-act="nameadd"]').click();
+    if (ev.key === 'Enter' && ev.target.classList.contains('name-new')) {
+      const q = exKey(ev.target.value);
+      const res = ev.target.closest('.ex').querySelector('.name-results');
+      const b = [...res.querySelectorAll('[data-act="pickname"]')].find((x) => exKey(x.dataset.n) === q) || res.querySelector('[data-act="nameadd"]');
+      if (b) b.click();
+    }
   });
   exlist.addEventListener('change', (ev) => {
     if (ev.target.dataset.s === 'u') {
@@ -1151,9 +1211,13 @@ function bindSession() {
     } else if (act === 'namemore') {
       nameExpanded = !nameExpanded;
     } else if (act === 'pickname' || act === 'nameadd') {
-      const n = act === 'pickname' ? btn.dataset.n : cleanName(card.querySelector('.name-new').value);
+      let n = act === 'pickname' ? btn.dataset.n : cleanName(card.querySelector('.name-new').value);
       if (!n) return;
-      if (exKey(n) !== exKey(e.name)) e.variation = act === 'pickname' ? btn.dataset.v : '';
+      let v = act === 'pickname' ? btn.dataset.v : '';
+      // typed a name that already exists: reuse it so history stays in one place
+      const known = act === 'nameadd' && exerciseIndex().find((it) => it.key === exKey(n));
+      if (known) { n = known.name; v = known.lastVar; }
+      if (exKey(n) !== exKey(e.name)) e.variation = v;
       e.name = n; nameOpen = null;
       if (!isCardio(e) && isCardioName(n) && !hasData(e)) { e.kind = 'cardio'; e.sets = []; }
     } else if (act === 'cardio') {
@@ -1211,7 +1275,7 @@ function bindSession() {
   const addEx = document.getElementById('addEx');
   if (addEx) addEx.onclick = () => {
     draft.exercises.push({ name: '', variation: '', notes: '', sets: [{ w: '', r: '' }, { w: '', r: '' }, { w: '', r: '' }] });
-    mode = 'plan'; // naming a new exercise happens in plan mode
+    // stay in Workout mode: the name dropdown works there too
     nameOpen = draft.exercises.length - 1; nameExpanded = false; varOpen = null;
     saveDraft(true);
     renderSession(draft.date, draft.slot);

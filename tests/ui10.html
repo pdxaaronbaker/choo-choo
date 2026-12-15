@@ -28,7 +28,7 @@ const shot = location.search.includes('shot');
     const last = qa('.ex').pop();
     log('picked: ' + txt(last.querySelector('.ex-name-btn')) + ' | variation: ' + txt(last.querySelector('.ex-var .var-btn')));
     last.querySelector('.ex-name-btn').click(); await wait(300);
-    D().querySelector('.name-new').value = 'Cable fly';
+    (() => { const el = D().querySelector('.name-new'); el.value = 'Cable fly'; el.dispatchEvent(new Event('input', { bubbles: true })); })();
     D().querySelector('[data-act="nameadd"]').click(); await wait(300);
     const l2 = qa('.ex').pop();
     log('added: ' + txt(l2.querySelector('.ex-name-btn')) + ' | variation: ' + txt(l2.querySelector('.ex-var .var-btn')));

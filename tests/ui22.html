@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><title>ui test 22</title>
+<style>body{margin:0}iframe{width:390px;height:844px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Add exercise stays in Workout mode; search with usage counts; no duplicates; Resume on week view.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const shot = location.search.includes('shot');
+(async () => {
+  localStorage.clear();
+  const day = iso(new Date());
+  f.src = `../index.html?demo=1#/new/${day}/PM/Strength%3A%20Push`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const txt = (el) => el ? el.textContent.trim().replace(/\s+/g, ' ') : '(none)';
+  const typeIn = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+  try {
+    q('[data-copy]').click(); await wait(400);
+    W.location.hash = `#/week/${day}`; await wait(400);
+    log('week button before logging: ' + txt(q('.go-btn')));
+    q('.go-btn').click(); await wait(500);
+    const first = q('.ex .set-row:not(.wu) [data-s="w"]'); typeIn(first, '70');
+    await wait(600);
+    W.location.hash = `#/week/${day}`; await wait(400);
+    log('week button after logging: ' + txt(q('.go-btn')));
+    q('.go-btn').click(); await wait(500);
+    q('#addEx').click(); await wait(400);
+    log('still in workout mode: ' + q('[data-mode="log"]').classList.contains('on') + ' | picker open: ' + !!q('.name-panel'));
+    typeIn(q('.name-search'), 'curl');
+    await wait(100);
+    log('search "curl": ' + qa('.name-results [data-act="pickname"]').map(txt).join(' / '));
+    if (shot) { q('.name-panel').scrollIntoView({ block: 'center' }); return; }
+    typeIn(q('.name-search'), 'hammer curls');
+    log('exact match hides add-new: ' + !q('.name-results [data-act="nameadd"]'));
+    typeIn(q('.name-search'), 'hammer CURLS');
+    q('.name-search').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(300);
+    const last = qa('.ex').pop();
+    log('Enter picked existing: ' + txt(last.querySelector('.ex-name-btn')) + ' | variation: ' + txt(last.querySelector('.ex-var .var-btn')) + ' | still workout: ' + q('[data-mode="log"]').classList.contains('on'));
+    q('#addEx').click(); await wait(400);
+    typeIn(q('.name-search'), 'Zercher carry');
+    log('new name offers: ' + txt(q('.name-results [data-act="nameadd"]')));
+    q('.name-results [data-act="nameadd"]').click(); await wait(300);
+    log('added: ' + txt(qa('.ex').pop().querySelector('.ex-name-btn')));
+    D().querySelector('[data-mode="plan"]').click(); await wait(300);
+    log('plan mode has done button: ' + txt(q('[data-mode="log"].btn')));
+  } catch (e) { log('ERROR ' + e.stack); }
+  log('DONE');
+})();
+</script>

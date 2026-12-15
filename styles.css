@@ -264,3 +264,5 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .ex.nest-pending { border-color: var(--accent); border-style: dashed; }
 .ex.nest-target { border-color: var(--accent); background: #3a2614; box-shadow: inset 0 0 0 2px var(--accent); }
 .ex.nest-target .ex-head::after { content: '⛓ superset'; color: var(--accent); letter-spacing: 0; font-size: 13px; font-weight: 700; }
+.name-search { width: 100%; height: 44px; margin-bottom: 8px; font-size: 16px; }
+.name-results { display: grid; gap: 6px; }
