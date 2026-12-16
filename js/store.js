@@ -2,9 +2,9 @@
 // Every edit lands in localStorage first, so a dead gym signal or an expired
 // sign-in never loses a set. The sync queue pushes changes when it can.
 
-import { parseTrainingPlan, parseAppRows, sessionToRows, sessionKey, sortSessions, History } from './core.js?v=37';
-import { SheetsClient, AuthError } from './google.js?v=37';
-import { demoSourceRows } from './demo.js?v=37';
+import { parseTrainingPlan, parseAppRows, parseGarminRows, sessionToRows, sessionKey, sortSessions, History } from './core.js?v=38';
+import { SheetsClient, AuthError } from './google.js?v=38';
+import { demoSourceRows } from './demo.js?v=38';
 
 const LS = {
   cache: 'cc.cache',
@@ -27,6 +27,7 @@ export class Store {
     const cache = load(LS.cache, null);
     this.sheetSessions = cache ? cache.sheet : [];
     this.loadedAt = cache ? cache.at : 0;
+    this.garmin = (cache && cache.garmin) || [];
     this.appSessions = load(LS.app, []);
     this.dirty = new Set(load(LS.dirty, []));
     this.status = { syncing: false, error: '', needsAuth: false };
@@ -59,6 +60,10 @@ export class Store {
     const { app, sheet } = this.sessionsOn(date);
     const slots = new Set(app.map((s) => s.slot));
     return [...app, ...sheet.filter((s) => !slots.has(s.slot))].sort((a, b) => a.slot.localeCompare(b.slot));
+  }
+
+  garminFor(date, slot) {
+    return this.garmin.filter((a) => a.date === date && a.slot === slot);
   }
 
   get(key) {
@@ -108,16 +113,18 @@ export class Store {
     this.status.syncing = true;
     this.emit();
     try {
-      let sourceRows, appRows;
+      let sourceRows, appRows, garminRows = [];
       if (this.demo) {
         sourceRows = demoSourceRows();
         appRows = load(LS.demoSheet, []);
+        garminRows = load('cc.demoGarmin', []);
       } else {
-        ({ sourceRows, appRows } = await this.client.loadAll());
+        ({ sourceRows, appRows, garminRows } = await this.client.loadAll());
       }
       this.sheetSessions = parseTrainingPlan(sourceRows);
+      this.garmin = parseGarminRows(garminRows);
       this.loadedAt = Date.now();
-      save(LS.cache, { sheet: this.sheetSessions, at: this.loadedAt });
+      save(LS.cache, { sheet: this.sheetSessions, garmin: this.garmin, at: this.loadedAt });
       this.mergeRemote(parseAppRows(appRows));
       this.status.needsAuth = false;
     } catch (e) {

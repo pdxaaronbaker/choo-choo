@@ -88,9 +88,13 @@ export class SheetsClient {
     const ranges = [this.q(this.cfg.sourceTab, 'A1:K'), this.q(this.cfg.appTab, 'A2:P')];
     const params = ranges.map((r) => 'ranges=' + encodeURIComponent(r)).join('&');
     const data = await this.call(`/values:batchGet?${params}&valueRenderOption=FORMATTED_VALUE`);
+    // The Garmin tab is filled by the server Mac. Missing tab means no Garmin data.
+    const garminRows = await this.call(`/values/${encodeURIComponent(this.q('Garmin', 'A2:AA'))}?valueRenderOption=UNFORMATTED_VALUE`)
+      .then((d) => d.values || []).catch((e) => { if (e instanceof AuthError) throw e; return []; });
     return {
       sourceRows: data.valueRanges[0].values || [],
       appRows: data.valueRanges[1].values || [],
+      garminRows,
     };
   }
 

@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats, isCardioName, normalizeGroups, splitGroup, groupLabels } from '../js/core.js?v=4';
+import { parseTrainingPlan, parseAppRows, parseGarminRows, fmtMinutes, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats, isCardioName, normalizeGroups, splitGroup, groupLabels } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -266,4 +266,17 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   eq(prOf({ w: '65', r: '12' }, rec.concat(today)), null, 'Second 65x12 the same day is not');
   eq(prOf({ w: '65', r: '9' }, rec.concat(today)), null, 'Third 65x9 is not');
 }
+
+// ---------- Garmin rows ----------
+{
+  const g = parseGarminRows([
+    ['25415601338', '2026-12-16', '06:18', 'AM', 'Surf', 'surfing_v2', 'Solana Beach Surfing', 'Solana Beach', '117.2', '41.7', '2.76', '4863', '', '971', '121', '164', '41.6', '37.3', '17.8', '0.2', '0', '2.4', '1.2', '49.4', 'Aerobic Base', '12'],
+    ['Activity ID', 'Date'],
+  ]);
+  eq(g.length === 1, true, 'garmin parse: header and junk skipped');
+  eq(g[0].calories === 971 && g[0].waves === 12 && g[0].z5 === 0 && g[0].pace === '', true, 'garmin parse: numbers');
+  eq(g[0].id === '25415601338', true, 'garmin parse: id is a string');
+  eq(fmtMinutes(117.2) === '1h 57m' && fmtMinutes(27) === '27 min' && fmtMinutes(null) === '', true, 'fmtMinutes');
+}
+
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');

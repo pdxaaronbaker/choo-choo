@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
-  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, isCardio, isCardioName, normalizeGroups, groupLabels,
-} from './core.js?v=37';
-import { auth } from './google.js?v=37';
-import { Store } from './store.js?v=37';
+  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, isCardio, isCardioName, normalizeGroups, groupLabels, fmtMinutes,
+} from './core.js?v=38';
+import { auth } from './google.js?v=38';
+import { Store } from './store.js?v=38';
 
 // ---------- setup ----------
 
@@ -280,6 +280,37 @@ function typePicker(selected) {
 
 let dayEdit = null; // { key, what: 'type' | 'miles' }
 
+// Garmin numbers for a session (filled by the server Mac twice a day).
+const ZONE_NAMES = ['Warm up', 'Easy', 'Aerobic', 'Threshold', 'Max'];
+function garminCard(s) {
+  const acts = store.garminFor(s.date, s.slot);
+  if (!acts.length) return '';
+  return acts.map((a) => {
+    const stat = (v, l) => (v === '' || v == null ? '' : `<div class="gm-stat"><b>${esc(String(v))}</b><span>${esc(l)}</span></div>`);
+    const foot = ['Run', 'Walk', 'Hike'].includes(a.kind);
+    const head = [
+      stat(fmtMinutes(a.minutes), 'time'),
+      stat(a.calories, 'cal'),
+      a.kind === 'Surf' ? stat(a.yards != null ? a.yards.toLocaleString() : '', 'yards') : '',
+      a.kind === 'Surf' ? stat(a.waves, 'waves') : '',
+      foot ? stat(a.miles, 'miles') : '',
+      foot ? stat(a.pace, 'min/mi') : '',
+    ].join('');
+    const zones = [a.z1, a.z2, a.z3, a.z4, a.z5].map((z) => z || 0);
+    const total = zones.reduce((x, y) => x + y, 0);
+    const bar = total ? `<div class="gm-zones">${zones.map((z, i) => (z ? `<i class="z${i + 1}" style="flex:${z}" title="${ZONE_NAMES[i]} ${Math.round(z)} min"></i>` : '')).join('')}</div>
+      <div class="gm-zone-key small muted">${zones.map((z, i) => (z >= 1 ? `<span><i class="z${i + 1}"></i>Z${i + 1} ${Math.round(z)}m</span>` : '')).join('')}</div>` : '';
+    const te = [
+      a.avgHR ? `HR <b>${a.avgHR}</b> avg · <b>${a.maxHR}</b> max` : '',
+      a.aerobic != null ? `TE <b>${a.aerobic}</b> aerobic · <b>${a.anaerobic}</b> anaerobic` : '',
+      a.load != null ? `Load <b>${Math.round(a.load)}</b>${a.label ? ` · ${esc(a.label)}` : ''}` : '',
+    ].filter(Boolean).map((t) => `<div class="small">${t}</div>`).join('');
+    return `<div class="gm">
+      <div class="gm-title small"><b>Garmin</b> <span class="muted">${esc(a.start)}${a.location && a.kind !== 'Strength' ? ` · ${esc(a.location)}` : ''}</span></div>
+      <div class="gm-stats">${head}</div>${bar}${te}</div>`;
+  }).join('');
+}
+
 function sessionBlock(s) {
   const editable = s.source === 'app';
   const key = sessionKey(s.date, s.slot);
@@ -298,6 +329,7 @@ function sessionBlock(s) {
       <a href="#/ex/${encodeURIComponent(e.name)}/${encodeURIComponent(e.variation)}"><b>${esc(e.name)}</b> <span class="muted">${esc(e.variation)}</span></a>
       <div class="small">${esc(setsLine(e)) || '<span class="muted">planned</span>'}</div></div>`).join('')}
     ${s.notes ? `<p class="small muted">${esc(s.notes)}</p>` : ''}
+    ${garminCard(s)}
     ${editing === 'type' ? `<div class="edit-panel">
       <span class="lbl">Change workout type</span>
       ${typePicker(s.type)}
@@ -462,6 +494,7 @@ function renderSession(date, slot, forceMode) {
     <div id="exlist">${draft.exercises.map((e, i) => exerciseCard(e, i)).join('')}</div>
     ${lift ? '<button class="btn block" id="addEx">+ Add exercise</button>' : ''}
     ${lift && mode === 'plan' && draft.exercises.length ? '<button class="btn primary block" data-mode="log">Done planning · go to workout</button>' : ''}
+    ${garminCard(draft) ? `<div class="card">${garminCard(draft)}</div>` : ''}
     <div class="card">
       <div class="inline"><label class="lbl">Type</label><input id="sType" value="${esc(displayType(draft.type))}"></div>
       <div class="inline"><label class="lbl">Miles</label><input id="sMiles" inputmode="decimal" value="${esc(draft.miles)}"></div>

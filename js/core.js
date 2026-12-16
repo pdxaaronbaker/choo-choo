@@ -796,3 +796,25 @@ export function insightStats(cur, prev) {
   out.overall = A.length && B.length ? out[out.basis].pct : null;
   return out;
 }
+
+// ---------- Garmin ----------
+// One row per activity in the Garmin tab (written by garmin/sync.py on the server Mac).
+const GARMIN_COLS = ['id', 'date', 'start', 'slot', 'kind', 'garminType', 'name', 'location', 'minutes', 'moving',
+  'miles', 'yards', 'pace', 'calories', 'avgHR', 'maxHR', 'z1', 'z2', 'z3', 'z4', 'z5', 'aerobic', 'anaerobic', 'load', 'label', 'waves'];
+export function parseGarminRows(rows) {
+  return rows.filter((r) => r && /^\d{4}-\d{2}-\d{2}$/.test(String(r[1] || ''))).map((r) => {
+    const a = {};
+    GARMIN_COLS.forEach((k, i) => { a[k] = r[i] === undefined ? '' : r[i]; });
+    for (const k of ['minutes', 'moving', 'miles', 'yards', 'calories', 'avgHR', 'maxHR', 'z1', 'z2', 'z3', 'z4', 'z5', 'aerobic', 'anaerobic', 'load', 'waves']) {
+      a[k] = a[k] === '' ? null : Number(a[k]);
+    }
+    a.id = String(a.id);
+    return a;
+  });
+}
+
+export function fmtMinutes(m) {
+  if (m == null || isNaN(m)) return '';
+  const t = Math.round(m);
+  return t >= 60 ? `${Math.floor(t / 60)}h ${String(t % 60).padStart(2, '0')}m` : `${t} min`;
+}
