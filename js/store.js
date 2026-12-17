@@ -2,9 +2,9 @@
 // Every edit lands in localStorage first, so a dead gym signal or an expired
 // sign-in never loses a set. The sync queue pushes changes when it can.
 
-import { parseTrainingPlan, parseAppRows, parseGarminRows, sessionToRows, sessionKey, sortSessions, History } from './core.js?v=39';
-import { SheetsClient, AuthError } from './google.js?v=39';
-import { demoSourceRows } from './demo.js?v=39';
+import { parseTrainingPlan, parseAppRows, parseGarminRows, splitCombined, normalizeGroups, sessionToRows, sessionKey, sortSessions, History } from './core.js?v=40';
+import { SheetsClient, AuthError } from './google.js?v=40';
+import { demoSourceRows } from './demo.js?v=40';
 
 const LS = {
   cache: 'cc.cache',
@@ -30,6 +30,12 @@ export class Store {
     this.garmin = (cache && cache.garmin) || [];
     this.appSessions = load(LS.app, []);
     this.dirty = new Set(load(LS.dirty, []));
+    // Sessions saved on this phone before combined lifts were split: split them and resync.
+    for (const s of this.appSessions) {
+      const before = s.exercises.length;
+      s.exercises = normalizeGroups(splitCombined(s.exercises));
+      if (s.exercises.length !== before) this.dirty.add(sessionKey(s.date, s.slot));
+    }
     this.status = { syncing: false, error: '', needsAuth: false };
     this.listeners = new Set();
     this.rebuild();

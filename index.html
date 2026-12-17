@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=39">
+  <link rel="stylesheet" href="styles.css?v=40">
 </head>
 <body>
 <div id="rotate-cover" aria-hidden="true"><div><div class="rotate-icon">📱</div><b>Turn your phone upright</b><p>CHOO CHOO only works in portrait.</p></div></div>
@@ -35,8 +35,8 @@
       if (m && !m.innerHTML.trim()) m.innerHTML = '<div class="card"><b>The app did not load.</b><p class="small">Usually an old copy is cached. Tap reload.</p><button class="btn primary block" onclick="caches && caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}).finally(function(){location.reload()})">Reload</button></div>';
     }, 4000);
   </script>
-  <script src="config.js?v=39"></script>
-  <script type="module" src="js/app.js?v=39"></script>
+  <script src="config.js?v=40"></script>
+  <script type="module" src="js/app.js?v=40"></script>
 <script>try { screen.orientation && screen.orientation.lock && screen.orientation.lock('portrait').catch(() => {}); } catch (e) {}</script>
 </body>
 </html>

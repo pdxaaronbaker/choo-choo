@@ -160,6 +160,36 @@ export function sessionKey(date, slot) {
   return `${date}|${slot}`;
 }
 
+// Lifts logged as one row with "a;b" values that are really a superset of two
+// machines. The sheet keeps the old combined rows; the app splits them into two
+// linked exercises so each gets its own Last, PRs and overload. First value is
+// the first name below (matches how the history was entered).
+const COMBINED_LIFTS = [
+  { re: /^(adductors?\s*\/\s*abductors?|abductors?\s*\/\s*adductors?)(\s+machines?)?$/i, parts: ['Adductors', 'Abductors'] },
+];
+const halfOf = (v, k) => {
+  const p = String(v == null ? '' : v).split(';');
+  return p.length === 2 ? p[k].trim() : String(v == null ? '' : v).trim();
+};
+export function splitCombined(exercises) {
+  let n = 0;
+  const out = [];
+  for (const e of exercises) {
+    const c = !e || e.kind === 'cardio' ? null : COMBINED_LIFTS.find((x) => x.re.test(cleanName(e.name)));
+    // One old entry had a single number and no ";" at all: leave those alone.
+    if (!c || e.sets.some((st) => String(st.w || '').trim() && !String(st.w).includes(';'))) { out.push(e); continue; }
+    const group = e.group || `~split${n++}`;
+    c.parts.forEach((name, k) => {
+      out.push({
+        ...e, name, group,
+        notes: k === 0 ? e.notes || '' : '',
+        sets: e.sets.map((st) => ({ ...st, w: halfOf(st.w, k), r: halfOf(st.r, k) })),
+      });
+    });
+  }
+  return out;
+}
+
 // ---------- Training Plan (read only) ----------
 
 export function parseTrainingPlan(rows) {
@@ -170,7 +200,7 @@ export function parseTrainingPlan(rows) {
 
   const flush = () => {
     if (!day) return;
-    const exercises = day.exercises.map((e) => {
+    const exercises = splitCombined(day.exercises.map((e) => {
       const sets = [];
       for (let j = 0; j < SET_COLS; j++) {
         const w = e.w[j] || '';
@@ -179,7 +209,7 @@ export function parseTrainingPlan(rows) {
       }
       const g = splitGroup(cleanName(e.name));
       return { name: g.name, variation: cleanName(e.variation), sets: splitWarmups(sets), notes: '', ...(g.group ? { group: g.group } : {}) };
-    });
+    }));
     normalizeGroups(exercises);
     const am = { slot: 'AM', type: day.am, miles: day.amMiles };
     const pm = { slot: 'PM', type: day.pm, miles: day.pmMiles };
@@ -311,13 +341,13 @@ export function parseAppRows(rows) {
   }
   const out = [];
   for (const s of map.values()) {
-    s.exercises = s.exercises.filter(Boolean).map(({ warm, ...e }) => ({
+    s.exercises = splitCombined(s.exercises.filter(Boolean).map(({ warm, ...e }) => ({
       ...e,
       sets: [
         ...[...warm].map((x) => x || { w: '', r: '', wu: true }),
         ...[...e.sets].map((x) => x || { w: '', r: '' }),
       ],
-    }));
+    })));
     normalizeGroups(s.exercises);
     out.push(s);
   }

@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, parseGarminRows, fmtMinutes, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats, isCardioName, normalizeGroups, splitGroup, groupLabels } from '../js/core.js?v=4';
+import { parseTrainingPlan, parseAppRows, parseGarminRows, fmtMinutes, splitCombined, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats, isCardioName, normalizeGroups, splitGroup, groupLabels } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -27,8 +27,8 @@ const real = [
  ["","Total Mileage","0"],[]
 ];
 const rs = parseTrainingPlan(real);
-eq(rs.map(s => `${s.date} ${s.slot} ${s.type} ${s.exercises.length}`), ['2026-02-11 AM Strength: Legs 2', '2026-02-12 PM Strength: Push 3'], 'real rows: sessions and slot ownership');
-eq(rs[0].exercises[1].sets, [{ w: '143;231', r: '12;14' }], 'empty leading sets dropped');
+eq(rs.map(s => `${s.date} ${s.slot} ${s.type} ${s.exercises.length}`), ['2026-02-11 AM Strength: Legs 3', '2026-02-12 PM Strength: Push 3'], 'real rows: sessions and slot ownership');
+eq([rs[0].exercises[1].sets, rs[0].exercises[2].sets], [[{ w: '143', r: '12' }], [{ w: '231', r: '14' }]], 'empty leading sets dropped (combined lift splits in two)');
 eq(rs[1].exercises[0].variation, 'Cable rope', 'variation trimmed');
 eq(rs[1].exercises[2].sets.length, 0, 'sauna has no sets');
 eq([topSet(rs[1].exercises[1]).r, topSet(rs[1].exercises[1]).bw], [70, true], 'dead hang 1:10 = 70s, bodyweight');
@@ -277,6 +277,21 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   eq(g[0].calories === 971 && g[0].waves === 12 && g[0].z5 === 0 && g[0].pace === '', true, 'garmin parse: numbers');
   eq(g[0].id === '25415601338', true, 'garmin parse: id is a string');
   eq(fmtMinutes(117.2) === '1h 57m' && fmtMinutes(27) === '27 min' && fmtMinutes(null) === '', true, 'fmtMinutes');
+}
+
+
+// ---------- Combined adductor/abductor rows split into a superset ----------
+{
+  const out = splitCombined([{ name: 'Adductors / abductors', variation: 'Life fitness', notes: 'n', sets: [{ w: '195;285', r: '12;12' }, { w: '', r: '' }] }, { name: 'Calf raises', variation: 'Seated', sets: [] }]);
+  eq(out.map((e) => e.name), ['Adductors', 'Abductors', 'Calf raises'], 'split: names');
+  eq(out[0].sets[0], { w: '195', r: '12' }, 'split: first half');
+  eq(out[1].sets[0], { w: '285', r: '12' }, 'split: second half');
+  eq(!!out[0].group && out[0].group === out[1].group && !out[2].group, true, 'split: linked as superset');
+  eq(splitCombined(out).length, 3, 'split: idempotent');
+  eq(splitCombined([{ name: 'Abductor / Adductor machine', variation: 'x', sets: [{ w: '180', r: '15' }] }])[0].name, 'Abductor / Adductor machine', 'split: single values left alone');
+  const rows = [['2026-12-17', 'AM', 'Legs', '', '6', 'Adductors / abductors', 'Life fitness', '1', '', '', '', '', '', 'lb']];
+  const s = parseAppRows(rows)[0];
+  eq(s.exercises.map((e) => e.group + ':' + e.name), ['A:Adductors', 'A:Abductors'], 'split: app rows parse into A superset');
 }
 
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');
