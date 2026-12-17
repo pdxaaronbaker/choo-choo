@@ -4,6 +4,7 @@
   "start_url": "./#/week",
   "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#111317",
   "theme_color": "#111317",
   "icons": [

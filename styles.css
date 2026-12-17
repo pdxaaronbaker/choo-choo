@@ -281,3 +281,13 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .gm-zone-key span { display: inline-flex; align-items: center; gap: 4px; }
 .gm-zone-key i { width: 8px; height: 8px; border-radius: 2px; }
 .z1 { background: #8a8f98; } .z2 { background: #3a8dde; } .z3 { background: #3cb371; } .z4 { background: #f0a030; } .z5 { background: #e5484d; }
+
+/* Portrait only. iPhone ignores orientation locks for web apps, so landscape gets a cover. */
+#rotate-cover { display: none; }
+@media (orientation: landscape) and (max-height: 540px) {
+  #rotate-cover { display: flex; position: fixed; inset: 0; z-index: 9999; background: var(--bg); color: var(--text);
+    align-items: center; justify-content: center; text-align: center; padding: 24px; }
+  #rotate-cover p { color: var(--muted); margin: 6px 0 0; }
+  .rotate-icon { font-size: 48px; margin-bottom: 10px; transform: rotate(-90deg); }
+  html, body { overflow: hidden; }
+}
