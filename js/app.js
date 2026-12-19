@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, isCardio, isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=40';
-import { auth } from './google.js?v=40';
-import { Store } from './store.js?v=40';
+} from './core.js?v=41';
+import { auth } from './google.js?v=41';
+import { Store } from './store.js?v=41';
 
 // ---------- setup ----------
 
@@ -92,7 +92,12 @@ window.addEventListener('online', () => store.sync());
 document.addEventListener('change', (ev) => {
   if (ev.target.matches('[data-older]') && ev.target.value && onTypePick) onTypePick(ev.target.value);
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) store.sync(); });
+// Coming back to the app pulls fresh sheet data (Garmin fills land while it sits in the background).
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!cfg.demo && !auth.token()) return;
+  if (Date.now() - store.loadedAt > 60000) store.refresh(); else store.sync();
+});
 
 // ---------- status pill ----------
 

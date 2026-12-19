@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pull recent Garmin activities into the CHOO CHOO sheet.
 
-Runs on the server Mac at 12:00 and 18:00 (LaunchAgent). Each new activity:
+Runs on the server Mac every hour, 7:00 to 21:00 (LaunchAgent). Each new activity:
   1. gets one row in the Garmin tab (calories, time, HR, zones, training effect, load),
   2. marks its session complete in the Workout Log and fills blank fields only
      (miles for runs and walks, location for surf and runs). Unplanned activities
