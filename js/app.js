@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, isCardio, isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=41';
-import { auth } from './google.js?v=41';
-import { Store } from './store.js?v=41';
+} from './core.js?v=42';
+import { auth } from './google.js?v=42';
+import { Store } from './store.js?v=42';
 
 // ---------- setup ----------
 
@@ -95,9 +95,26 @@ document.addEventListener('change', (ev) => {
 // Coming back to the app pulls fresh sheet data (Garmin fills land while it sits in the background).
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  if (!cfg.demo && !auth.token()) return;
+  if (!ensureToken()) return;
   if (Date.now() - store.loadedAt > 60000) store.refresh(); else store.sync();
 });
+
+// Google tokens last an hour. When it has run out, renew it quietly instead of
+// showing stale data. If Google wants a tap (or the quiet try just failed), show Sign in.
+const SILENT_KEY = 'cc.silentAt';
+function ensureToken() {
+  if (cfg.demo || auth.token()) return true;
+  const last = +localStorage.getItem(SILENT_KEY) || 0;
+  if (auth.signedInBefore() && !(redirect && redirect.error) && Date.now() - last > 5 * 60_000) {
+    localStorage.setItem(SILENT_KEY, String(Date.now()));
+    auth.signIn(cfg.clientId, location.hash, true);
+    return false;
+  }
+  store.status.needsAuth = true;
+  store.status.error = 'Sign in to sync';
+  renderStatus();
+  return false;
+}
 
 // ---------- status pill ----------
 
@@ -1456,7 +1473,7 @@ document.addEventListener('click', (ev) => {
 // ---------- boot ----------
 
 render();
-if (cfg.demo || auth.token()) store.refresh();
+if (ensureToken()) store.refresh();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

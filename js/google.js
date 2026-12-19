@@ -18,7 +18,8 @@ export const auth = {
     if (!location.hash.includes('access_token=')) {
       if (location.hash.includes('error=')) {
         const p = new URLSearchParams(location.hash.slice(1));
-        history.replaceState(null, '', location.pathname + location.search);
+        const back = p.get('state') || '';
+        history.replaceState(null, '', location.pathname + location.search + (back ? '#' + decodeURIComponent(back) : ''));
         return { error: p.get('error') };
       }
       return null;
@@ -32,7 +33,14 @@ export const auth = {
     return { ok: true };
   },
 
-  signIn(clientId, returnHash = location.hash) {
+  // True if this phone has signed in before (token may be expired) and not signed out.
+  signedInBefore() {
+    return !!localStorage.getItem(TOKEN_KEY);
+  },
+
+  // silent: renew without showing Google's screen (prompt=none). Google sends
+  // back an error instead if it needs you to tap something.
+  signIn(clientId, returnHash = location.hash, silent = false) {
     const redirect = location.origin + location.pathname;
     const q = new URLSearchParams({
       client_id: clientId,
@@ -44,6 +52,7 @@ export const auth = {
     });
     const hint = localStorage.getItem('cc.hint');
     if (hint) q.set('login_hint', hint);
+    if (silent) q.set('prompt', 'none');
     location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + q.toString();
   },
 
@@ -69,7 +78,8 @@ export class SheetsClient {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(opts.headers || {}) },
     });
     if (res.status === 401) {
-      localStorage.removeItem(TOKEN_KEY);
+      // Expired, but remember this phone signed in before so it can renew quietly.
+      localStorage.setItem(TOKEN_KEY, JSON.stringify({ value: '', exp: 0 }));
       throw new AuthError('token expired');
     }
     if (!res.ok) {

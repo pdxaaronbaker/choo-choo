@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><title>ui test 24</title>
+<pre id="log"></pre><iframe id="f" style="width:390px;height:844px;border:0"></iframe>
+<script>
+// Expired Google token: renew quietly once, else show Sign in (never a fake "Synced").
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+let f = document.getElementById('f');
+const fresh = () => { const n = document.createElement('iframe'); n.style.cssText = f.style.cssText; f.replaceWith(n); f = n; }; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const pill = () => { try { return f.contentDocument.getElementById('status').textContent; } catch (e) { return '(left the app)'; } };
+const cache = JSON.stringify({ sheet: [{ id: 'sheet:2026-12-18:AM', source: 'sheet', date: '2026-12-18', slot: 'AM', type: 'Surf', miles: '', notes: '', exercises: [] }], garmin: [], at: 1 });
+(async () => {
+  try {
+    // 1. expired token -> quiet renew attempt
+    localStorage.clear(); localStorage.setItem('cc.token', JSON.stringify({ value: 'x', exp: 0 })); localStorage.setItem('cc.cache', cache);
+    let url = '';
+    f.onload = () => { try { url = f.contentWindow.location.href; } catch (e) { url = 'cross-origin'; } };
+    f.src = '../index.html#/week/2026-12-18'; await wait(2500);
+    log('1 renew attempted: ' + !!localStorage.getItem('cc.silentAt') + ' | left app: ' + (url === 'cross-origin' || !url.includes('127.0.0.1')));
+    // 2. Google said it needs a tap -> stay, show Sign in, keep route
+    localStorage.removeItem('cc.silentAt'); fresh();
+    f.src = '../index.html#error=interaction_required&state=' + encodeURIComponent('/week/2026-12-18'); await wait(1500);
+    log('2 pill: ' + pill() + ' | hash: ' + f.contentWindow.location.hash);
+    // 3. tried a minute ago -> no loop, show Sign in
+    localStorage.setItem('cc.silentAt', String(Date.now())); fresh();
+    f.src = '../index.html#/week/2026-12-18'; await wait(1500);
+    log('3 pill: ' + pill() + ' | hash: ' + f.contentWindow.location.hash);
+    // 4. never signed in -> sign-in screen, no redirect
+    localStorage.clear(); fresh();
+    f.src = '../index.html'; await wait(1500);
+    log('4 sign-in screen: ' + !!f.contentDocument.getElementById('signin') + ' | renew attempted: ' + !!localStorage.getItem('cc.silentAt'));
+    log('DONE');
+  } catch (e) { log('ERROR ' + e.stack); }
+})();
+</script>
