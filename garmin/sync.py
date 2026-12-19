@@ -3,7 +3,7 @@
 
 Runs on the server Mac every hour, 7:00 to 21:00 (LaunchAgent). Each new activity:
   1. gets one row in the Garmin tab (calories, time, HR, zones, training effect, load),
-  2. marks its session complete in the Workout Log and fills blank fields only
+  2. marks its session complete in the Workout Log and fills blank fields only. A bare planned type (no exercises) in the slot you trained is replaced by what you did
      (miles for runs and walks, location for surf and runs). Unplanned activities
      become new sessions. Garmin's lift and exercise data is ignored.
 Training Plan is read only. Each activity is applied once: after that, whatever

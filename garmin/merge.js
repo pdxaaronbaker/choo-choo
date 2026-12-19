@@ -38,6 +38,11 @@ function shown(date, slot) {
   return changed.get(k) || appBy.get(k) || planBy.get(k) || null;
 }
 
+// A slot holding only a planned type ("Pull", nothing planned inside, not done).
+function replaceable(s) {
+  return !!s && !s.done && !s.exercises.length && !String(s.miles || '').trim();
+}
+
 const claimed = new Set();
 for (const a of input.acts) {
   const other = a.slot === 'AM' ? 'PM' : 'AM';
@@ -49,6 +54,13 @@ for (const a of input.acts) {
   let session;
   if (slot) {
     session = JSON.parse(JSON.stringify(shown(a.date, slot)));
+  } else if (replaceable(shown(a.date, a.slot)) && !claimed.has(sessionKey(a.date, a.slot))) {
+    // Changed plans: a bare planned type (no exercises, not done) in the slot you
+    // actually trained gets swapped for what you did. A real plan is kept.
+    slot = a.slot;
+    const old = shown(a.date, slot);
+    session = { date: a.date, slot, type: a.kind, miles: '', notes: old.notes || '', location: '', exercises: [] };
+    log.push(`${a.date} ${slot}: replaced ${old.type} with ${a.kind}`);
   } else {
     slot = [a.slot, other].find((s) => !shown(a.date, s));
     if (!slot) { links[a.id] = ''; log.push(`${a.date} ${a.kind}: both slots taken, left in Garmin tab only`); continue; }
