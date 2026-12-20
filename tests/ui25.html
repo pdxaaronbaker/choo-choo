@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><title>ui test 25</title>
+<style>body{margin:0}iframe{width:390px;height:844px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Drop sets: last time's drop shows as a sub-row, saves back as "125;45" / "8;10".
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const shot = location.search.includes('shot');
+(async () => {
+  localStorage.clear();
+  const day = iso(new Date()), past = iso(new Date(Date.now() - 1 * 864e5));
+  const row = (d, set, w, r, done) => [d, 'AM', 'Strength: Pull', '', 1, 'T-Bar Row', 'Mega mass', set, w, r, '', 'x', 'Compound Solana Beach', 'lb', '', ''];
+  localStorage.setItem('cc.demoSheet', JSON.stringify([
+    [past, 'AM', 'Strength: Pull', '', '', '', '', '', '', '', '', 'x', 'Compound Solana Beach', '', true, ''],
+    row(past, 1, 125, 10), row(past, 2, '125;45', '8:10'),
+    [day, 'AM', 'Strength: Pull', '', '', '', '', '', '', '', '', 'x', 'Compound Solana Beach', '', '', ''],
+    row(day, 1, '', ''), row(day, 2, '', ''),
+  ]));
+  f.src = `../index.html?demo=1#/week/${day}`; await wait(1500); f.contentWindow.location.hash = `#/s/${day}/AM/log`; await wait(600);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const txt = (el) => el ? el.textContent.trim().replace(/\s+/g, ' ') : '(none)';
+  const typeIn = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+  try {
+    const card = q('.ex');
+    log('last line: ' + txt(card.querySelector('.last')));
+    log('set 2 last: ' + txt(card.querySelectorAll('.set-row:not(.drop-row) .prev')[1]));
+    const dr = card.querySelectorAll('.drop-row');
+    log('drop rows: ' + dr.length + ' | placeholders: ' + (dr[0] && dr[0].querySelector('[data-drop="w"]').placeholder + ' x ' + dr[0].querySelector('[data-drop="r"]').placeholder));
+    const main = card.querySelectorAll('.set-row:not(.drop-row) [data-s="w"]');
+    log('set 2 weight placeholder: ' + main[1].placeholder);
+    if (shot) { card.scrollIntoView({ block: 'start' }); return; }
+    typeIn(main[0], '130'); typeIn(card.querySelectorAll('.set-row:not(.drop-row) [data-s="r"]')[0], '10');
+    typeIn(main[1], '130'); typeIn(card.querySelectorAll('.set-row:not(.drop-row) [data-s="r"]')[1], '8');
+    typeIn(dr[0].querySelector('[data-drop="w"]'), '50'); typeIn(dr[0].querySelector('[data-drop="r"]'), '12');
+    log('PR/ind set 2: ' + txt(card.querySelectorAll('.set-row:not(.drop-row) .ind')[1]));
+    await wait(3500);
+    const saved = JSON.parse(localStorage.getItem('cc.demoSheet')).filter((r) => r[0] === day && r[5]);
+    log('saved: ' + saved.map((r) => r[7] + ':' + r[8] + 'x' + r[9]).join(', '));
+    // + Drop set on a fresh exercise set, then remove it
+    q('[data-act="dropadd"]').click(); await wait(300);
+    log('after + Drop set: ' + D().querySelectorAll('.ex .drop-row').length + ' drop rows');
+    qa('.ex .drop-row [data-act="dropdel"]').pop().click(); await wait(300);
+    log('after remove: ' + D().querySelectorAll('.ex .drop-row').length + ' drop rows');
+    // Copy last copies the drop too
+    W.location.hash = `#/s/${day}/AM/log`;
+    log('DONE');
+  } catch (e) { log('ERROR ' + e.stack); }
+})();
+</script>

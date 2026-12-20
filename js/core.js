@@ -209,7 +209,7 @@ export function parseTrainingPlan(rows) {
       }
       const g = splitGroup(cleanName(e.name));
       return { name: g.name, variation: cleanName(e.variation), sets: splitWarmups(sets), notes: '', ...(g.group ? { group: g.group } : {}) };
-    }));
+    })).map((e) => ({ ...e, sets: e.sets.map(splitDrop) }));
     normalizeGroups(exercises);
     const am = { slot: 'AM', type: day.am, miles: day.amMiles };
     const pm = { slot: 'PM', type: day.pm, miles: day.pmMiles };
@@ -290,6 +290,41 @@ export function splitWarmups(sets) {
 export const warmups = (ex) => (ex.sets || []).filter((s) => s.wu);
 export const working = (ex) => (ex.sets || []).filter((s) => !s.wu);
 
+// ---------- Drop sets ----------
+// A working set saved as "125;45" × "8;10" is ONE set: 125 × 8, then dropped to
+// 45 for 10 more. "160" × "8;4" is a rest-pause (same weight), saved the same way.
+// Only the first part counts for Last, PRs and overload; volume counts it all.
+// Weights that climb ("45;70") are still several sets packed in one cell.
+const blank = (v) => !String(v ?? '').trim();
+export function splitDrop(st) {
+  if (!st || st.wu || st.drop) return st;
+  const w = String(st.w ?? '').trim();
+  let r = String(st.r ?? '').trim();
+  if (w.includes(';') && /^\d+:\d+$/.test(r) && +r.split(':')[0] >= 3) r = r.replace(':', ';'); // "8:10" typo for "8;10"
+  if (!w.includes(';') && !r.includes(';')) return st;
+  const ws = w.split(';').map((x) => x.trim()), rs = r.split(';').map((x) => x.trim());
+  const n = Math.max(ws.length, rs.length);
+  const wAt = (i) => (ws.length === 1 ? ws[0] : ws[i] ?? '');
+  const top = parseWeight(wAt(0));
+  for (let i = 1; i < n; i++) { const x = parseWeight(wAt(i)); if (!isNaN(x) && !isNaN(top) && x > top) return st; }
+  const drop = [];
+  for (let i = 1; i < n; i++) drop.push({ w: wAt(i), r: rs[i] ?? '' });
+  return { ...st, w: wAt(0), r: rs[0] ?? '', drop };
+}
+export const splitDrops = (exercises) => exercises.map((e) => (e.sets ? { ...e, sets: e.sets.map(splitDrop) } : e));
+export const realDrops = (st) => (st && st.drop ? st.drop.filter((d) => !blank(d.w) || !blank(d.r)) : []);
+// Back to the sheet's one-cell format.
+export function dropCells(st) {
+  const d = realDrops(st);
+  if (!d.length) return { w: st.w, r: st.r };
+  const main = String(st.w ?? '').trim();
+  const same = d.every((x) => blank(x.w) || String(x.w).trim() === main);
+  return {
+    w: same ? main : [main, ...d.map((x) => (blank(x.w) ? main : String(x.w).trim()))].join(';'),
+    r: [String(st.r ?? '').trim(), ...d.map((x) => String(x.r ?? '').trim())].join(';'),
+  };
+}
+
 // ---------- Workout Log tab (read/write) ----------
 
 export function parseAppRows(rows) {
@@ -347,7 +382,7 @@ export function parseAppRows(rows) {
         ...[...warm].map((x) => x || { w: '', r: '', wu: true }),
         ...[...e.sets].map((x) => x || { w: '', r: '' }),
       ],
-    })));
+    }))).map((e) => (e.sets ? { ...e, sets: e.sets.map(splitDrop) } : e));
     normalizeGroups(s.exercises);
     out.push(s);
   }
@@ -378,6 +413,7 @@ export function sessionToRows(s, stamp = new Date().toISOString()) {
     let wn = 0, sn = 0;
     sets.forEach((st, j) => {
       const label = !st ? '' : st.wu ? `W${++wn}` : ++sn;
+      if (st && !st.wu && realDrops(st).length) st = { ...st, ...dropCells(st) };
       rows.push([
         ...base, '', i + 1, nameOf(e, i), cleanName(e.variation),
         label, st ? toCell(st.w) : '', st ? toCell(st.r) : '',
@@ -422,6 +458,11 @@ export function pairs(set) {
     const raw = u === 'bw' ? (w === '' ? 0 : parseWeight(w)) : parseWeight(w);
     out.push({ w: u === 'kg' ? raw * KG_TO_LB : raw, raw, u, r: parseReps(r), bw: u === 'bw' });
   }
+  for (const d of realDrops(set)) {
+    const w = blank(d.w) ? String(set.w ?? '') : String(d.w);
+    const raw = u === 'bw' ? (blank(w) || /^bw$/i.test(w) ? 0 : parseWeight(w)) : parseWeight(w);
+    out.push({ w: u === 'kg' ? raw * KG_TO_LB : raw, raw, u, r: parseReps(d.r), bw: u === 'bw', drop: true });
+  }
   return out;
 }
 
@@ -455,7 +496,7 @@ export function parseReps(s) {
 export function bestPair(set) {
   let best = null;
   for (const p of pairs(set)) {
-    if (isNaN(p.w) && isNaN(p.r)) continue;
+    if (p.drop || (isNaN(p.w) && isNaN(p.r))) continue;
     if (!best || (p.w || 0) > (best.w || 0) || ((p.w || 0) === (best.w || 0) && (p.r || 0) > (best.r || 0))) best = p;
   }
   return best;
@@ -506,9 +547,10 @@ export function fmtSet(s) {
   if (!w && !r && u !== 'bw') return '';
   if (!w && !r) return '';
   const wt = u === 'bw' ? `BW${w ? ` +${w} lbs` : ''}` : w ? `${w} ${unitLabel(u)}` : '';
-  if (!r) return wt;
-  if (!wt) return `${r} reps`;
-  return `${wt} × ${r}`;
+  const tail = realDrops(s).map((d) => (blank(d.w) || String(d.w).trim() === w ? ` +${String(d.r).trim()}` : ` ↓ ${String(d.w).trim()}${blank(d.r) ? '' : ` × ${String(d.r).trim()}`}`)).join('');
+  if (!r) return wt + tail;
+  if (!wt) return `${r} reps` + tail;
+  return `${wt} × ${r}` + tail;
 }
 
 export function fmtNum(n) {
@@ -604,7 +646,7 @@ export class History {
       for (const e of s.exercises) {
         if (movementKey(e.name, e.variation) !== mk) continue;
         for (const st of working(e)) for (const p of pairs(st)) {
-          if (isNaN(p.r) || !(p.r > 0) || isNaN(p.w)) continue;
+          if (p.drop || isNaN(p.r) || !(p.r > 0) || isNaN(p.w)) continue;
           sets.push({ w: p.w || 0, r: p.r, u: p.u, raw: p.raw, bw: p.bw, date: s.date });
         }
       }

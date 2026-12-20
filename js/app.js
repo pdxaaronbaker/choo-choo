@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
-  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, isCardio, isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=42';
-import { auth } from './google.js?v=42';
-import { Store } from './store.js?v=42';
+  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isCardioName, normalizeGroups, groupLabels, fmtMinutes,
+} from './core.js?v=43';
+import { auth } from './google.js?v=43';
+import { Store } from './store.js?v=43';
 
 // ---------- setup ----------
 
@@ -659,12 +659,12 @@ function exerciseCard(e, i) {
     const pw = p ? (unitOf(p) === 'bw' ? (p.w && !/^bw$/i.test(p.w) ? p.w : '') : p.w) : '';
     return `<div class="set-row ${s.wu ? 'wu' : ''} ${cmp === 'up' ? 'up' : ''}" data-j="${j}">
       <span class="set-n">${label}</span>
-      <button class="prev" data-act="fill" ${p ? '' : 'disabled'}>${esc(fmtSet(p)) || '–'}</button>
+      <button class="prev" data-act="fill" ${p ? '' : 'disabled'}>${esc(fmtSet(p && { ...p, drop: undefined })) || '–'}</button>
       <span class="cell"><input class="w" data-s="w" inputmode="decimal" value="${esc(u === 'bw' && /^bw$/i.test(s.w) ? '' : s.w)}" placeholder="${esc(u === 'bw' ? (pw ? '+' + pw : 'BW') : pw || u)}"><button class="x" data-clear="w" tabindex="-1" aria-label="Clear">×</button></span>
       <select class="unit" data-s="u">${['lb', 'kg', 'bw'].map((x) => `<option value="${x}" ${u === x ? 'selected' : ''}>${x === 'lb' ? 'lbs' : x === 'kg' ? 'kg' : 'BW'}</option>`).join('')}</select>
       <span class="cell"><input class="r" data-s="r" inputmode="decimal" value="${esc(s.r)}" placeholder="${esc(p ? p.r : 'reps')}"><button class="x" data-clear="r" tabindex="-1" aria-label="Clear">×</button></span>
       <span class="ind ${cmp || ''}">${indText(cmp, pr)}</span>
-    </div>`;
+    </div>${s.wu ? '' : dropRows(s, j, p)}`;
   };
   const warmRows = e.sets.map((s, j) => (s.wu ? rowHtml(s, j) : '')).join('');
   const workRows = e.sets.map((s, j) => (s.wu ? '' : rowHtml(s, j))).join('');
@@ -680,12 +680,42 @@ function exerciseCard(e, i) {
       <button class="btn small" data-act="setplus">+ Set</button>
       ${working(e).length > 1 ? '<button class="btn small" data-act="setminus">− Set</button>' : ''}
       ${ref ? '<button class="btn small" data-act="fillall">Copy last</button>' : ''}
+      ${working(e).length ? '<button class="btn small" data-act="dropadd">+ Drop set</button>' : ''}
     </div>
     <div class="summary">${prNotes(e)}</div>
     <div class="po-slot">${overloadBar(e, ref)}</div>
     <div class="ins-slot">${insightsHtml(e, ref)}</div>
     ${e.notes ? `<div class="small muted">${esc(e.notes)}</div>` : ''}
   </div>`;
+}
+
+// Drop / rest-pause rows under a working set. Shown when you added one, or when
+// that set had one last time (its numbers become the placeholders).
+function dropCount(s, p) {
+  return s.drop ? s.drop.length : realDrops(p).length;
+}
+function dropRows(s, j, p) {
+  const prev = realDrops(p);
+  let out = '';
+  for (let d = 0; d < dropCount(s, p); d++) {
+    const v = (s.drop && s.drop[d]) || { w: '', r: '' };
+    const q = prev[d];
+    const qw = q ? String(q.w || p.w || '') : '';
+    out += `<div class="set-row drop-row" data-j="${j}" data-d="${d}">
+      <span class="set-n" title="Drop set">↓</span>
+      <button class="prev" data-act="filldrop" ${q ? '' : 'disabled'}>${q ? esc(`${qw} × ${q.r}`) : '–'}</button>
+      <span class="cell"><input class="w" data-drop="w" inputmode="decimal" value="${esc(v.w)}" placeholder="${esc(qw || 'drop')}"><button class="x" data-clear="w" tabindex="-1" aria-label="Clear">×</button></span>
+      <span class="drop-lbl">drop</span>
+      <span class="cell"><input class="r" data-drop="r" inputmode="decimal" value="${esc(v.r)}" placeholder="${esc(q ? q.r : 'reps')}"><button class="x" data-clear="r" tabindex="-1" aria-label="Clear">×</button></span>
+      <button class="ind drop-del" data-act="dropdel" aria-label="Remove drop">✕</button>
+    </div>`;
+  }
+  return out;
+}
+// Make s.drop real (copying how many rows are showing) before editing it.
+function ownDrops(s, p) {
+  if (!s.drop) s.drop = realDrops(p).map(() => ({ w: '', r: '' }));
+  return s.drop;
 }
 
 // Position of set j among sets of the same kind (warm-up or working).
@@ -1175,7 +1205,15 @@ function bindSession() {
       panel.querySelector('.name-results').innerHTML = q.trim() ? nameResults(q, i) : '';
       return;
     }
-    if (ev.target.dataset.f) {
+    if (ev.target.dataset.drop) {
+      const row = ev.target.closest('.drop-row');
+      const j = +row.dataset.j, d = +row.dataset.d;
+      const drops = ownDrops(e.sets[j], prevSet(e, j, prevFor(e).ref));
+      while (drops.length <= d) drops.push({ w: '', r: '' });
+      drops[d][ev.target.dataset.drop] = ev.target.value;
+      const { ref } = prevFor(e);
+      const ins = card.querySelector('.ins-slot'); if (ins) ins.innerHTML = insightsHtml(e, ref);
+    } else if (ev.target.dataset.f) {
       e[ev.target.dataset.f] = ev.target.value;
     } else if (ev.target.dataset.s) {
       const row = ev.target.closest('.set-row');
@@ -1251,13 +1289,26 @@ function bindSession() {
     } else if (act === 'fill') {
       const j = +btn.closest('.set-row').dataset.j;
       const p = prevSet(e, j, ref);
-      if (p) e.sets[j] = { w: p.w, r: p.r, ...(p.u ? { u: p.u } : {}), ...(e.sets[j].wu ? { wu: true } : {}) };
+      if (p) e.sets[j] = { w: p.w, r: p.r, ...(p.u ? { u: p.u } : {}), ...(e.sets[j].wu ? { wu: true } : {}), ...(realDrops(p).length && !e.sets[j].wu ? { drop: realDrops(p).map((x) => ({ w: x.w || p.w, r: x.r })) } : {}) };
+    } else if (act === 'filldrop') {
+      const row = btn.closest('.drop-row'), j = +row.dataset.j, d = +row.dataset.d;
+      const p = prevSet(e, j, ref), q = realDrops(p)[d];
+      if (q) { const drops = ownDrops(e.sets[j], p); while (drops.length <= d) drops.push({ w: '', r: '' }); drops[d] = { w: q.w || p.w, r: q.r }; }
+    } else if (act === 'dropadd') {
+      const k = e.sets.map((x) => !x.wu).lastIndexOf(true);
+      if (k >= 0) ownDrops(e.sets[k], prevSet(e, k, ref)).push({ w: '', r: '' });
+    } else if (act === 'dropdel') {
+      const row = btn.closest('.drop-row'), j = +row.dataset.j, d = +row.dataset.d;
+      ownDrops(e.sets[j], prevSet(e, j, ref)).splice(d, 1);
     } else if (act === 'fillall') {
       if (ref) {
         // add missing rows so the shape matches last time, then fill empties
         while (warmups(e).length < warmups(ref.ex).length) e.sets.splice(warmups(e).length, 0, { w: '', r: '', wu: true });
         while (working(e).length < working(ref.ex).length) e.sets.push({ w: '', r: '' });
-        e.sets.forEach((s, j) => { const p = prevSet(e, j, ref); if (p && !s.w && !s.r) { s.w = p.w; s.r = p.r; if (p.u) s.u = p.u; } });
+        e.sets.forEach((s, j) => {
+          const p = prevSet(e, j, ref);
+          if (p && !s.w && !s.r) { s.w = p.w; s.r = p.r; if (p.u) s.u = p.u; if (!s.wu && realDrops(p).length && !realDrops(s).length) s.drop = realDrops(p).map((x) => ({ w: x.w || p.w, r: x.r })); }
+        });
       }
     } else if (act === 'nameopen') {
       nameOpen = nameOpen === i ? null : i; nameExpanded = false; varOpen = null;

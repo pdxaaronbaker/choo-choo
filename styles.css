@@ -291,3 +291,11 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
   .rotate-icon { font-size: 48px; margin-bottom: 10px; transform: rotate(-90deg); }
   html, body { overflow: hidden; }
 }
+
+/* Drop sets: a sub-row under the set it belongs to */
+.set-row.drop-row { margin-top: -2px; }
+.drop-row .set-n { color: var(--accent); font-weight: 800; text-align: center; }
+.drop-row input, .drop-row .prev { height: 38px; font-size: 14px; }
+.drop-row input { font-weight: 600; border-style: dashed; }
+.drop-lbl { font-size: 11px; color: var(--muted); text-align: center; text-transform: uppercase; letter-spacing: .04em; }
+.drop-del { background: none; border: 0; color: var(--muted); font-size: 13px; padding: 0; cursor: pointer; }

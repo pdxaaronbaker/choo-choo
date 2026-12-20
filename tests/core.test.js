@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, parseGarminRows, fmtMinutes, splitCombined, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats, isCardioName, normalizeGroups, splitGroup, groupLabels } from '../js/core.js?v=4';
+import { parseTrainingPlan, parseAppRows, parseGarminRows, fmtMinutes, splitCombined, splitDrop, dropCells, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats, isCardioName, normalizeGroups, splitGroup, groupLabels } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -292,6 +292,24 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   const rows = [['2026-12-17', 'AM', 'Legs', '', '6', 'Adductors / abductors', 'Life fitness', '1', '', '', '', '', '', 'lb']];
   const s = parseAppRows(rows)[0];
   eq(s.exercises.map((e) => e.group + ':' + e.name), ['A:Adductors', 'A:Abductors'], 'split: app rows parse into A superset');
+}
+
+
+// ---------- Drop sets ----------
+{
+  eq(splitDrop({ w: '125;45', r: '8:10' }), { w: '125', r: '8', drop: [{ w: '45', r: '10' }] }, 'drop: weight drop, 8:10 typo read as 8;10');
+  eq(splitDrop({ w: '160', r: '8;4' }), { w: '160', r: '8', drop: [{ w: '160', r: '4' }] }, 'drop: rest-pause at same weight');
+  eq(splitDrop({ w: '45;70', r: '10;8' }), { w: '45;70', r: '10;8' }, 'drop: climbing weights stay packed');
+  eq(splitDrop({ w: '60;65', r: '12;10', wu: true }).drop, undefined, 'drop: warm-ups untouched');
+  eq(dropCells({ w: '125', r: '8', drop: [{ w: '45', r: '10' }] }), { w: '125;45', r: '8;10' }, 'drop: back to sheet cells');
+  eq(dropCells({ w: '160', r: '8', drop: [{ w: '160', r: '4' }] }), { w: '160', r: '8;4' }, 'drop: rest-pause keeps one weight');
+  eq(dropCells({ w: '125', r: '8', drop: [{ w: '', r: '' }] }), { w: '125', r: '8' }, 'drop: empty drop ignored');
+  const ex = { name: 'T-Bar Row', variation: 'Mega mass', sets: [{ w: '125', r: '9' }, { w: '125', r: '8', drop: [{ w: '45', r: '10' }] }] };
+  eq(topSet(ex).w, 125, 'drop: top set ignores the drop');
+  eq(fmtSet(ex.sets[1]), '125 lbs × 8 ↓ 45 × 10', 'drop: display');
+  const rows = sessionToRows({ date: '2026-12-20', slot: 'AM', type: 'Pull', exercises: [ex] });
+  eq(rows[2].slice(8, 10), ['125;45', '8;10'], 'drop: saved in one row like the old sheet');
+  eq(parseAppRows(rows)[0].exercises[0].sets[1], { w: '125', r: '8', drop: [{ w: '45', r: '10' }] }, 'drop: round trip');
 }
 
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');
