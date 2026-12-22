@@ -2,9 +2,9 @@
 // Every edit lands in localStorage first, so a dead gym signal or an expired
 // sign-in never loses a set. The sync queue pushes changes when it can.
 
-import { parseTrainingPlan, parseAppRows, parseGarminRows, splitCombined, normalizeGroups, isIntervalType, toStations, sessionToRows, sessionKey, sortSessions, History } from './core.js?v=45';
-import { SheetsClient, AuthError } from './google.js?v=45';
-import { demoSourceRows } from './demo.js?v=45';
+import { parseTrainingPlan, parseAppRows, parseGarminRows, splitCombined, normalizeGroups, isIntervalType, toStations, sessionToRows, sessionKey, sortSessions, History } from './core.js?v=46';
+import { SheetsClient, AuthError } from './google.js?v=46';
+import { demoSourceRows } from './demo.js?v=46';
 
 const LS = {
   cache: 'cc.cache',
@@ -30,7 +30,7 @@ export class Store {
     // stations here too, so copying works before (or without) a fresh sync.
     for (const x of this.sheetSessions) if (isIntervalType(x.type)) x.exercises = toStations(x.exercises);
     this.loadedAt = cache ? cache.at : 0;
-    this.garmin = (cache && cache.garmin) || [];
+    this.garmin = ((cache && cache.garmin) || []).map((a) => ({ laps: [], ...a }));
     this.appSessions = load(LS.app, []);
     this.dirty = new Set(load(LS.dirty, []));
     // Sessions saved on this phone before combined lifts were split: split them and resync.

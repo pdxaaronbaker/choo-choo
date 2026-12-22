@@ -707,16 +707,17 @@ export class History {
   // nth: which repeat of this station (Hyrox has 8 runs: run 3 compares to run 3).
   lastStation(name, before, nth = 0) {
     const k = exKey(name);
-    let planned = null;
+    let planned = null, weighed = null; // weights carry over, so a weight alone doesn't mean it was timed
     for (const s of this.sessions) {
       if (before && s.date >= before) continue;
       const same = s.exercises.filter((e) => isStation(e) && exKey(e.name) === k);
       if (!same.length) continue;
       const e = same[Math.min(nth, same.length - 1)];
-      if (e.time || e.w) return { session: s, ex: e };
+      if (e.time) return { session: s, ex: e };
+      if (e.w && !weighed) weighed = { session: s, ex: e };
       if (!planned) planned = { session: s, ex: e };
     }
-    return planned;
+    return weighed || planned;
   }
 
   // Most recent cardio entry with this name that has minutes or miles.
@@ -793,7 +794,7 @@ export function cloneStructure(src, date, slot, type, location) {
     exercises: normalizeGroups(src.exercises
       .filter((e) => cleanName(e.name))
       .map((e) => (isStation(e) ? {
-        name: cleanName(e.name), variation: cleanName(e.variation), notes: '', kind: 'interval', time: '', w: '', sets: [],
+        name: cleanName(e.name), variation: cleanName(e.variation), notes: '', kind: 'interval', time: '', w: e.w || '', sets: [], // weight carries over until changed
         ...(e.group ? { group: e.group } : {}),
       } : isCardio(e) || (isCardioName(e.name) && !hasData(e)) ? {
         name: cleanName(e.name), variation: cleanName(e.variation), notes: '', kind: 'cardio', min: '', mi: '', sets: [],
@@ -940,7 +941,7 @@ export function insightStats(cur, prev) {
 // ---------- Garmin ----------
 // One row per activity in the Garmin tab (written by garmin/sync.py on the server Mac).
 const GARMIN_COLS = ['id', 'date', 'start', 'slot', 'kind', 'garminType', 'name', 'location', 'minutes', 'moving',
-  'miles', 'yards', 'pace', 'calories', 'avgHR', 'maxHR', 'z1', 'z2', 'z3', 'z4', 'z5', 'aerobic', 'anaerobic', 'load', 'label', 'waves'];
+  'miles', 'yards', 'pace', 'calories', 'avgHR', 'maxHR', 'z1', 'z2', 'z3', 'z4', 'z5', 'aerobic', 'anaerobic', 'load', 'label', 'waves', 'synced', 'laps'];
 export function parseGarminRows(rows) {
   return rows.filter((r) => r && /^\d{4}-\d{2}-\d{2}$/.test(String(r[1] || ''))).map((r) => {
     const a = {};
@@ -949,6 +950,11 @@ export function parseGarminRows(rows) {
       a[k] = a[k] === '' ? null : Number(a[k]);
     }
     a.id = String(a.id);
+    // "2:05|152|170; ..." = time, average HR, max HR per lap-button press
+    a.laps = String(a.laps || '').includes('|') ? String(a.laps).split(';').map((x) => {
+      const [time, avg, max] = x.trim().split('|');
+      return { time, avg: Number(avg) || null, max: Number(max) || null };
+    }) : [];
     return a;
   });
 }

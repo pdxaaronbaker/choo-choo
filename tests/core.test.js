@@ -326,4 +326,15 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   eq([isLiftType('Interval Training: Hyrox'), normType('Interval Training: Hyrox')], [false, 'hyrox'], 'interval: not a lift, same type as old hyrox');
 }
 
+
+{
+  const row = Array(28).fill(''); row[0] = '9'; row[1] = '2026-12-22'; row[3] = 'PM'; row[27] = '2:05|152|170; 1:58|160|';
+  eq(parseGarminRows([row])[0].laps, [{ time: '2:05', avg: 152, max: 170 }, { time: '1:58', avg: 160, max: null }], 'garmin laps parse');
+  row[27] = 'none'; eq(parseGarminRows([row])[0].laps, [], 'garmin laps: none');
+  const src = { date: '2026-12-01', slot: 'AM', type: 'Hyrox', exercises: [{ kind: 'interval', name: 'Sled push', variation: '', time: '3:00', w: '150', notes: '', sets: [] }] };
+  const c = cloneStructure(src, '2026-12-22', 'AM');
+  eq([c.exercises[0].time, c.exercises[0].w], ['', '150'], 'station weight carries over, time does not');
+  eq(new History([src, c]).lastStation('Sled push', '2026-12-29').ex.time, '3:00', 'carried weight does not hide the last real time');
+}
+
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');

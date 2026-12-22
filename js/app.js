@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isStation, isIntervalType, isPlannedType, parseTime, fmtTime, isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=45';
-import { auth } from './google.js?v=45';
-import { Store } from './store.js?v=45';
+} from './core.js?v=46';
+import { auth } from './google.js?v=46';
+import { Store } from './store.js?v=46';
 
 // ---------- setup ----------
 
@@ -88,6 +88,12 @@ store.on(() => {
   // The session screen keeps its draft, so it only redraws while still empty
   // (past days to copy from may have just loaded).
   const r = route().name;
+  // Garmin filled in station times while this session was open: show them.
+  if (r === 's' && draft && !dayEdit) {
+    const key = sessionKey(draft.date, draft.slot), saved = store.get(key);
+    const timed = (x) => x.exercises.some((e) => isStation(e) && e.time);
+    if (saved && !store.dirty.has(key) && timed(saved) && !timed(draft)) { draft = null; render(); return; }
+  }
   if ((r !== 's' || (draft && !draft.exercises.length)) && !dayEdit) render();
 });
 window.addEventListener('online', () => store.sync());
@@ -329,9 +335,13 @@ function garminCard(s) {
       a.aerobic != null ? `TE <b>${a.aerobic}</b> aerobic · <b>${a.anaerobic}</b> anaerobic` : '',
       a.load != null ? `Load <b>${Math.round(a.load)}</b>${a.label ? ` · ${esc(a.label)}` : ''}` : '',
     ].filter(Boolean).map((t) => `<div class="small">${t}</div>`).join('');
+    // Presses that don't line up with the stations: list them so nothing is lost.
+    const nSt = s.exercises.filter((x) => isStation(x) && !x.skipped).length;
+    const laps = nSt && a.laps && a.laps.length && a.laps.length !== nSt
+      ? `<div class="small gm-laps">Garmin has ${a.laps.length} laps for ${nSt} stations, so times weren't filled in:<br>${a.laps.map((l, k) => `${k + 1}. <b>${esc(l.time)}</b>${l.avg ? ` <span class="muted">HR ${l.avg}</span>` : ''}`).join(' · ')}</div>` : '';
     return `<div class="gm">
       <div class="gm-title small"><b>Garmin</b> <span class="muted">${esc(a.start)}${a.location && a.kind !== 'Strength' ? ` · ${esc(a.location)}` : ''}</span></div>
-      <div class="gm-stats">${head}</div>${bar}${te}</div>`;
+      <div class="gm-stats">${head}</div>${bar}${te}${laps}</div>`;
   }).join('');
 }
 
@@ -600,6 +610,7 @@ function cardioCard(e, i) {
 
 // Interval station (Hyrox etc.): time and optional weight. Faster than last time = green.
 function stationCard(e, i) {
+  const beat = stationLap(draft, i);
   const nth = draft.exercises.slice(0, i).filter((x) => isStation(x) && exKey(x.name) === exKey(e.name)).length;
   const last = e.name ? store.history.lastStation(e.name, draft.date, nth) : null;
   const lt = last && last.ex.time, lw = last && last.ex.w;
@@ -617,6 +628,7 @@ function stationCard(e, i) {
       <label><span class="lbl">Time</span><input data-f="time" inputmode="numeric" value="${esc(e.time || '')}" placeholder="${esc(lt || 'm:ss')}"></label>
       <label><span class="lbl">Weight</span><input data-f="w" inputmode="decimal" value="${esc(e.w || '')}" placeholder="${esc(lw ? lw + ' lbs' : 'optional')}"></label>
     </div>
+    ${beat && beat.avg ? `<div class="small muted">HR <b>${beat.avg}</b> avg · <b>${beat.max}</b> max</div>` : ''}
     <div class="station-ind">${ind}</div>
     <input class="ex-notes" data-f="notes" value="${esc(e.notes)}" placeholder="Notes">
     ${mode === 'plan' ? `<div class="plan-row"><span class="spacer"></span>
@@ -624,6 +636,13 @@ function stationCard(e, i) {
       <button class="btn small" data-act="down" ${i === draft.exercises.length - 1 ? 'disabled' : ''}>↓</button>
       <button class="btn small danger" data-act="del">✕</button></div>` : ''}
   </div>`;
+}
+
+// The Garmin lap for station i, when the watch has one lap per station.
+function stationLap(s, i) {
+  const st = s.exercises.filter((x) => isStation(x) && !x.skipped);
+  const a = store.garminFor(s.date, s.slot).find((x) => x.laps.length && x.laps.length === st.length);
+  return a ? a.laps[st.indexOf(s.exercises[i])] || null : null;
 }
 
 // Total of station times for an interval session.

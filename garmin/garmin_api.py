@@ -52,3 +52,12 @@ def activities(start_date, end_date, limit=100):
 
 def activity(activity_id):
     return get(f'/activity-service/activity/{activity_id}')
+
+
+def activity_file(activity_id):
+    """The original recording (a zip holding a FIT file), as bytes."""
+    r = subprocess.run(['curl', '-sS', '--fail', '-L', '-H', '@-', '-H', 'Accept: */*', f'{HOST}/download-service/files/activity/{activity_id}'],
+                       input=f'Authorization: Bearer {_token()}\n'.encode(), capture_output=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError(f'Garmin file {activity_id} failed: {r.stderr.decode(errors="replace").strip()}')
+    return r.stdout

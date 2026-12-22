@@ -310,3 +310,4 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .card.station.faster { border-color: var(--up); }
 .station-total { display: flex; align-items: baseline; gap: 8px; }
 .station-total b { font-size: 20px; }
+.gm-laps { margin-top: 8px; line-height: 1.6; }
