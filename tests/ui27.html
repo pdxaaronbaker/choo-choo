@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>ui test 27</title>
+<pre id="log"></pre><iframe id="f" style="width:390px;height:844px;border:0"></iframe>
+<script>
+// Signed out, with sheet data cached by an app version that predates stations:
+// Hyrox must still offer Copy last, with all 16 stations.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  try {
+    localStorage.clear();
+    localStorage.setItem('cc.token', JSON.stringify({ value: '', exp: 0 }));
+    localStorage.setItem('cc.silentAt', String(Date.now()));
+    const pair = ['500m ski erg', 'Sled push', 'Sled pull', 'Burpee broad jumps', '500m row', '100m farmers carry', 'Sandbag lunges', 'Wall balls'];
+    localStorage.setItem('cc.cache', JSON.stringify({ at: 1, garmin: [], sheet: [{ id: 'sheet:2026-12-01:AM', source: 'sheet', date: '2026-12-01', slot: 'AM', type: 'Hyrox', miles: '', notes: '',
+      exercises: pair.map((v) => ({ name: '500m run', variation: v, sets: [], notes: '' })) }] }));
+    f.src = '../index.html#/new/2026-12-22/PM/' + encodeURIComponent('Interval Training: Hyrox'); await wait(1500);
+    const D = () => f.contentDocument, b = D().querySelector('[data-copy]');
+    log('pill: ' + D().getElementById('status').textContent + ' | copy button: ' + (b ? b.textContent.trim() : 'MISSING'));
+    b.click(); await wait(600);
+    log('stations: ' + [...D().querySelectorAll('.ex.station .ex-title')].map((x) => x.textContent).join(', '));
+    log('count: ' + D().querySelectorAll('.ex.station').length + ' | saved on phone: ' + JSON.parse(localStorage.getItem('cc.app'))[0].exercises.length + ' | waiting to sync: ' + localStorage.getItem('cc.dirty'));
+    log('DONE');
+  } catch (e) { log('ERROR ' + e.stack); }
+})();
+</script>

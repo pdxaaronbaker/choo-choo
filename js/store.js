@@ -2,9 +2,9 @@
 // Every edit lands in localStorage first, so a dead gym signal or an expired
 // sign-in never loses a set. The sync queue pushes changes when it can.
 
-import { parseTrainingPlan, parseAppRows, parseGarminRows, splitCombined, normalizeGroups, sessionToRows, sessionKey, sortSessions, History } from './core.js?v=44';
-import { SheetsClient, AuthError } from './google.js?v=44';
-import { demoSourceRows } from './demo.js?v=44';
+import { parseTrainingPlan, parseAppRows, parseGarminRows, splitCombined, normalizeGroups, isIntervalType, toStations, sessionToRows, sessionKey, sortSessions, History } from './core.js?v=45';
+import { SheetsClient, AuthError } from './google.js?v=45';
+import { demoSourceRows } from './demo.js?v=45';
 
 const LS = {
   cache: 'cc.cache',
@@ -26,6 +26,9 @@ export class Store {
     this.client = new SheetsClient(cfg);
     const cache = load(LS.cache, null);
     this.sheetSessions = cache ? cache.sheet : [];
+    // The saved copy may come from an older app version: turn old Hyrox rows into
+    // stations here too, so copying works before (or without) a fresh sync.
+    for (const x of this.sheetSessions) if (isIntervalType(x.type)) x.exercises = toStations(x.exercises);
     this.loadedAt = cache ? cache.at : 0;
     this.garmin = (cache && cache.garmin) || [];
     this.appSessions = load(LS.app, []);

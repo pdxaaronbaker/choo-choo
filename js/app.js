@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isStation, isIntervalType, isPlannedType, parseTime, fmtTime, isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=44';
-import { auth } from './google.js?v=44';
-import { Store } from './store.js?v=44';
+} from './core.js?v=45';
+import { auth } from './google.js?v=45';
+import { Store } from './store.js?v=45';
 
 // ---------- setup ----------
 
