@@ -83,16 +83,13 @@ def segments(b):
     return out
 
 
-def best(segs, want=None):
-    """Pick the list matching the number of stations, else the most detailed one.
+def best(segs):
+    """The way of storing presses that fits: laps, else rounds, else active sets.
     A few seconds after the last press (before stopping the watch) is not a segment."""
-    lists = []
-    for name, s in segs.items():
+    for name in ('laps', 'rounds', 'active sets', 'sets'):
+        s = segs.get(name) or []
         if len(s) > 1 and s[-1]['sec'] < 20:
             s = s[:-1]
-        lists.append((name, s))
-    for name, s in lists:
-        if want and len(s) == want:
+        if len(s) > 1:
             return name, s
-    name, s = max(lists, key=lambda x: len(x[1]))
-    return (name, s) if len(s) > 1 else ('', [])
+    return '', []

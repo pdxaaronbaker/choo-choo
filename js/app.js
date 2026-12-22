@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
-  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isStation, isIntervalType, isPlannedType, parseTime, fmtTime, isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=46';
-import { auth } from './google.js?v=46';
-import { Store } from './store.js?v=46';
+  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isStation, isIntervalType, isPlannedType,  isCardioName, normalizeGroups, groupLabels, fmtMinutes,
+} from './core.js?v=47';
+import { auth } from './google.js?v=47';
+import { Store } from './store.js?v=47';
 
 // ---------- setup ----------
 
@@ -88,11 +88,13 @@ store.on(() => {
   // The session screen keeps its draft, so it only redraws while still empty
   // (past days to copy from may have just loaded).
   const r = route().name;
-  // Garmin filled in station times while this session was open: show them.
+  // Garmin marked this workout complete while it was open: pick that up, so saving
+  // the open screen doesn't undo it.
   if (r === 's' && draft && !dayEdit) {
     const key = sessionKey(draft.date, draft.slot), saved = store.get(key);
-    const timed = (x) => x.exercises.some((e) => isStation(e) && e.time);
-    if (saved && !store.dirty.has(key) && timed(saved) && !timed(draft)) { draft = null; render(); return; }
+    if (saved && !store.dirty.has(key) && saved.done && !draft.done) { draft = null; render(); return; }
+    const vs = $app.querySelector('.gm-slot');
+    if (vs) vs.innerHTML = garminCard(draft);
   }
   if ((r !== 's' || (draft && !draft.exercises.length)) && !dayEdit) render();
 });
@@ -312,6 +314,35 @@ let dayEdit = null; // { key, what: 'type' | 'miles' }
 
 // Garmin numbers for a session (filled by the server Mac twice a day).
 const ZONE_NAMES = ['Warm up', 'Easy', 'Aerobic', 'Threshold', 'Max'];
+// This workout against the average of every earlier one of the same type.
+function garminCompare(s, a) {
+  const past = [...new Set(store.garmin.filter((x) => x.date + x.slot < s.date + s.slot))].filter((x) => {
+    const was = store.shownOn(x.date).find((y) => y.slot === x.slot);
+    return was && normType(was.type) === normType(s.type);
+  });
+  const label = shortType(s.type);
+  if (!past.length) return `<div class="gm gm-cmp small muted">First ${esc(label)} with Garmin data. Your next one compares to this.</div>`;
+  const hard = (x) => (x.z4 == null && x.z5 == null ? null : (x.z4 || 0) + (x.z5 || 0));
+  const rows = [
+    ['Time', (x) => x.minutes, (v) => fmtMinutes(v)],
+    ['Calories', (x) => x.calories],
+    ['Avg HR', (x) => x.avgHR],
+    ['Max HR', (x) => x.maxHR],
+    ['Hard minutes (Z4+)', hard, (v) => fmtMinutes(v)],
+    ['Training load', (x) => x.load],
+    ['Aerobic TE', (x) => x.aerobic, (v) => v.toFixed(1), 0.05],
+  ].map(([name, get, fmt = (v) => String(Math.round(v)), tiny = 0.5]) => {
+    const now = get(a), vals = past.map(get).filter((v) => v != null);
+    if (now == null || !vals.length) return '';
+    const avg = vals.reduce((x, y) => x + y, 0) / vals.length;
+    const step = tiny * 2, r = (v) => Math.round(v / step) * step, d = r(now) - r(avg); // diff matches the numbers shown
+    const diff = Math.abs(d) < tiny ? 'same' : `${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}`;
+    return `<tr><td>${name}</td><td><b>${fmt(now)}</b></td><td>${fmt(avg)}</td><td class="muted">${diff}</td></tr>`;
+  }).join('');
+  const vs = past.length === 1 ? niceShort(past[0].date) : `Avg of ${past.length}`;
+  return `<div class="gm gm-cmp"><table><tr class="muted small"><th>vs past ${esc(label)}</th><th>This</th><th>${vs}</th><th>Diff</th></tr>${rows}</table></div>`;
+}
+
 function garminCard(s) {
   const acts = store.garminFor(s.date, s.slot);
   if (!acts.length) return '';
@@ -335,13 +366,9 @@ function garminCard(s) {
       a.aerobic != null ? `TE <b>${a.aerobic}</b> aerobic · <b>${a.anaerobic}</b> anaerobic` : '',
       a.load != null ? `Load <b>${Math.round(a.load)}</b>${a.label ? ` · ${esc(a.label)}` : ''}` : '',
     ].filter(Boolean).map((t) => `<div class="small">${t}</div>`).join('');
-    // Presses that don't line up with the stations: list them so nothing is lost.
-    const nSt = s.exercises.filter((x) => isStation(x) && !x.skipped).length;
-    const laps = nSt && a.laps && a.laps.length && a.laps.length !== nSt
-      ? `<div class="small gm-laps">Garmin has ${a.laps.length} laps for ${nSt} stations, so times weren't filled in:<br>${a.laps.map((l, k) => `${k + 1}. <b>${esc(l.time)}</b>${l.avg ? ` <span class="muted">HR ${l.avg}</span>` : ''}`).join(' · ')}</div>` : '';
     return `<div class="gm">
       <div class="gm-title small"><b>Garmin</b> <span class="muted">${esc(a.start)}${a.location && a.kind !== 'Strength' ? ` · ${esc(a.location)}` : ''}</span></div>
-      <div class="gm-stats">${head}</div>${bar}${te}${laps}</div>`;
+      <div class="gm-stats">${head}</div>${bar}${te}</div>${isIntervalType(s.type) ? garminCompare(s, a) : ''}`;
   }).join('');
 }
 
@@ -526,11 +553,10 @@ function renderSession(date, slot, forceMode) {
     ${isPlannedType(draft.type) && !draft.exercises.length && pastDaysHtml(date, draft.type)
       ? `<div class="card" id="pastDays"><label class="lbl">Start from a past ${esc(shortType(draft.type))} day</label>${pastDaysHtml(date, draft.type)}</div>` : ''}
     <div id="exlist">${draft.exercises.map((e, i) => exerciseCard(e, i)).join('')}</div>
-    ${isIntervalType(draft.type) && stationTotal(draft.exercises) ? `<div class="card station-total"><span class="lbl">Total time</span> <b id="stTotal">${stationTotal(draft.exercises)}</b> <span class="muted small">across ${draft.exercises.filter((x) => isStation(x) && x.time).length} stations</span></div>` : ''}
     ${lift ? `<button class="btn block" id="addEx">${isIntervalType(draft.type) ? '+ Add station' : '+ Add exercise'}</button>` : ''}
     <datalist id="dl-st">${[...new Set(store.history.sessions.flatMap((x) => x.exercises.filter(isStation).map((y) => y.name)))].map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
     ${lift && mode === 'plan' && draft.exercises.length ? '<button class="btn primary block" data-mode="log">Done planning · go to workout</button>' : ''}
-    ${garminCard(draft) ? `<div class="card">${garminCard(draft)}</div>` : ''}
+    <div class="card gm-slot">${garminCard(draft)}</div>
     <div class="card">
       <div class="inline"><label class="lbl">Type</label><input id="sType" value="${esc(displayType(draft.type))}"></div>
       <div class="inline"><label class="lbl">Miles</label><input id="sMiles" inputmode="decimal" value="${esc(draft.miles)}"></div>
@@ -608,47 +634,25 @@ function cardioCard(e, i) {
   </div>`;
 }
 
-// Interval station (Hyrox etc.): time and optional weight. Faster than last time = green.
+// Interval station (Hyrox etc.): a line telling you what to do next. Name, weight and
+// notes are edited in Plan mode. Results come from Garmin for the whole workout.
 function stationCard(e, i) {
-  const beat = stationLap(draft, i);
-  const nth = draft.exercises.slice(0, i).filter((x) => isStation(x) && exKey(x.name) === exKey(e.name)).length;
-  const last = e.name ? store.history.lastStation(e.name, draft.date, nth) : null;
-  const lt = last && last.ex.time, lw = last && last.ex.w;
-  const lastTxt = last ? (lt || lw ? `Last ${niceShort(last.session.date)}: ${[lt, lw && `${lw} lbs`].filter(Boolean).join(' · ')}` : `First time logging this · planned ${niceShort(last.session.date)}`) : '';
-  const now = parseTime(e.time), before = parseTime(lt);
-  const diff = !isNaN(now) && !isNaN(before) ? now - before : NaN;
-  const ind = isNaN(diff) ? '' : diff < 0 ? `<span class="ind up">▲ ${fmtTime(-diff)} faster</span>` : diff > 0 ? `<span class="ind down">${fmtTime(diff)} slower</span>` : '<span class="ind same">same</span>';
-  const name = mode === 'plan' || !e.name
-    ? `<input class="station-name" data-f="name" value="${esc(e.name)}" placeholder="Station (e.g. 500m row)" list="dl-st">`
-    : `<span class="ex-title">${esc(e.name)}</span>`;
-  return `<div class="card ex ${ssClass(i)} station ${diff < 0 ? 'faster' : ''}" data-i="${i}"${ssAttr(i)}>
-    <div class="ex-head">${numBadge(i)}${name}</div>
-    ${lastTxt ? `<div class="last muted small">${esc(lastTxt)}</div>` : ''}
+  const open = `<div class="card ex ${ssClass(i)} station" data-i="${i}"${ssAttr(i)}>`;
+  if (mode !== 'plan' && e.name) {
+    const extra = [e.w && `${e.w} lbs`, e.time, e.notes].filter(Boolean).join(' · ');
+    return `${open}<div class="ex-head">${numBadge(i)}<span class="ex-title">${esc(e.name)}</span>${extra ? `<span class="muted small">${esc(extra)}</span>` : ''}</div></div>`;
+  }
+  return `${open}
+    <div class="ex-head">${numBadge(i)}<input class="station-name" data-f="name" value="${esc(e.name)}" placeholder="Station (e.g. 500m row)" list="dl-st"></div>
     <div class="cardio-fields">
-      <label><span class="lbl">Time</span><input data-f="time" inputmode="numeric" value="${esc(e.time || '')}" placeholder="${esc(lt || 'm:ss')}"></label>
-      <label><span class="lbl">Weight</span><input data-f="w" inputmode="decimal" value="${esc(e.w || '')}" placeholder="${esc(lw ? lw + ' lbs' : 'optional')}"></label>
+      <label><span class="lbl">Weight</span><input data-f="w" inputmode="decimal" value="${esc(e.w || '')}" placeholder="optional"></label>
+      <label><span class="lbl">Notes</span><input data-f="notes" value="${esc(e.notes)}" placeholder="optional"></label>
     </div>
-    ${beat && beat.avg ? `<div class="small muted">HR <b>${beat.avg}</b> avg · <b>${beat.max}</b> max</div>` : ''}
-    <div class="station-ind">${ind}</div>
-    <input class="ex-notes" data-f="notes" value="${esc(e.notes)}" placeholder="Notes">
-    ${mode === 'plan' ? `<div class="plan-row"><span class="spacer"></span>
+    <div class="plan-row"><span class="spacer"></span>
       <button class="btn small" data-act="up" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button class="btn small" data-act="down" ${i === draft.exercises.length - 1 ? 'disabled' : ''}>↓</button>
-      <button class="btn small danger" data-act="del">✕</button></div>` : ''}
+      <button class="btn small danger" data-act="del">✕</button></div>
   </div>`;
-}
-
-// The Garmin lap for station i, when the watch has one lap per station.
-function stationLap(s, i) {
-  const st = s.exercises.filter((x) => isStation(x) && !x.skipped);
-  const a = store.garminFor(s.date, s.slot).find((x) => x.laps.length && x.laps.length === st.length);
-  return a ? a.laps[st.indexOf(s.exercises[i])] || null : null;
-}
-
-// Total of station times for an interval session.
-function stationTotal(ex) {
-  const t = ex.filter(isStation).map((e) => parseTime(e.time)).filter((x) => !isNaN(x));
-  return t.length ? fmtTime(t.reduce((a, b) => a + b, 0)) : '';
 }
 
 let swipeOpen = null; // index of the card showing Skip / Delete
@@ -1273,13 +1277,6 @@ function bindSession() {
       const ins = card.querySelector('.ins-slot'); if (ins) ins.innerHTML = insightsHtml(e, ref);
     } else if (ev.target.dataset.f) {
       e[ev.target.dataset.f] = ev.target.value;
-      if (isStation(e) && ev.target.dataset.f === 'time') {
-        // refresh faster/slower and the total without losing focus
-        const tmp = document.createElement('div'); tmp.innerHTML = stationCard(e, i);
-        card.querySelector('.station-ind').innerHTML = tmp.querySelector('.station-ind').innerHTML;
-        card.classList.toggle('faster', tmp.firstElementChild.classList.contains('faster'));
-        const tot = document.getElementById('stTotal'); if (tot) tot.textContent = stationTotal(draft.exercises);
-      }
     } else if (ev.target.dataset.s) {
       const row = ev.target.closest('.set-row');
       const j = +row.dataset.j;

@@ -305,9 +305,11 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .t-int { color: var(--int); } .chip.sel.t-int { background: var(--int); }
 .chip.t-int { border-color: var(--int); }
 .station .station-name { flex: 1; font-weight: 700; font-size: 17px; }
-.station-ind { min-height: 4px; font-size: 13px; margin: 2px 0 6px; }
-.station-ind .ind.up { color: var(--up); } .station-ind .ind.down { color: var(--down); }
-.card.station.faster { border-color: var(--up); }
-.station-total { display: flex; align-items: baseline; gap: 8px; }
-.station-total b { font-size: 20px; }
-.gm-laps { margin-top: 8px; line-height: 1.6; }
+
+/* Station list is a plan to read at a glance, so keep it tight */
+.card.station { padding-top: 10px; padding-bottom: 10px; margin-bottom: 8px; }
+.card.station .ex-head { margin-bottom: 0; }
+.gm-slot:empty { display: none; }
+.gm-cmp table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.gm-cmp th { font-weight: 500; } .gm-cmp th, .gm-cmp td { padding: 4px 0; text-align: right; white-space: nowrap; }
+.gm-cmp th:first-child, .gm-cmp td:first-child { text-align: left; }

@@ -6,8 +6,8 @@ Runs on the server Mac every hour, 7:00 to 21:00 (LaunchAgent). Each new activit
   2. marks its session complete in the Workout Log and fills blank fields only. A bare planned type (no exercises) in the slot you trained is replaced by what you did
      (miles for runs and walks, location for surf and runs). Unplanned activities
      become new sessions. Garmin's lift and exercise data is ignored.
-  3. for Hyrox and other interval sessions, fills station times from your lap-button
-     presses, but only when the number of presses matches the number of stations.
+Lap-button presses are kept in the Garmin tab's Laps column for reference. Hyrox
+stations stay a plan: their times are not filled in.
 Training Plan is read only. Each activity is applied once: after that, whatever
 is in the Workout Log is yours and the sync leaves it alone.
 
@@ -92,20 +92,20 @@ def add_segments(x):
     x['segs'] = {n: [clock(s['sec']) for s in fit.best({n: segs})[1]] for n, segs in raw.items()}
 
 
-def laps_cell(x, stations=None):
+def laps_cell(x):
     """'2:05|152|170; 1:58|160|171': time, average HR, max HR per press."""
     if x['kind'] in NO_LAP_KINDS:
         return NO_LAPS
     if x.get('raw') is None:
         return ''
-    segs = fit.best(x['raw'], stations)[1]
+    segs = fit.best(x['raw'])[1]
     return '; '.join(f"{clock(s['sec'])}|{s['avgHR'] or ''}|{s['maxHR'] or ''}" for s in segs) or NO_LAPS
 
 
 def tab_row(x, slot, stamp):
     return [x['id'], x['date'], x['start'], slot, x['kind'], x['garminType'], x['name'], x['location'],
             x['minutes'], x['moving'], x['miles'], x['yards'], x['pace'], x['calories'], x['avgHR'], x['maxHR'],
-            *x['zones'], x['aerobic'], x['anaerobic'], x['load'], x['label'], x['waves'], stamp, laps_cell(x, x.get('stations'))]
+            *x['zones'], x['aerobic'], x['anaerobic'], x['load'], x['label'], x['waves'], stamp, laps_cell(x)]
 
 
 def ensure_tab(sh):
@@ -126,10 +126,9 @@ def ensure_tab(sh):
     print('created Garmin tab')
 
 
-def merge(tp_rows, wl_rows, acts, retry=()):
+def merge(tp_rows, wl_rows, acts):
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
-        json.dump({'tpRows': tp_rows, 'wlRows': wl_rows, 'acts': [{k: v for k, v in x.items() if k != 'raw'} for x in acts],
-                   'retry': [{k: v for k, v in x.items() if k != 'raw'} for x in retry]}, f)
+        json.dump({'tpRows': tp_rows, 'wlRows': wl_rows, 'acts': [{k: v for k, v in x.items() if k != 'raw'} for x in acts]}, f)
     try:
         out = subprocess.run([JSC, '-m', str(HERE / 'merge.js'), '--', f.name], capture_output=True, text=True, timeout=60)
     finally:
@@ -177,29 +176,20 @@ def main():
     print(f'{len(acts)} activities, {len(new)} new')
 
     wl = sh.get(f"'{LOG}'!A2:P")
-    # Stations per day still waiting for times (interval rows with a blank time).
-    waiting = {}
-    for r in wl:
-        if len(r) > 13 and str(r[13]).lower() == 'interval':
-            waiting.setdefault(r[0], []).append(str(r[8]).strip())
-    waiting = {d: len(t) for d, t in waiting.items() if not any(t)}
-    # Already synced, but laps weren't read yet, or that day's Hyrox showed up later without times.
-    retry = [x for x in acts if x['id'] in row_of and x['kind'] not in NO_LAP_KINDS
-             and (not laps_of[x['id']] or (x['date'] in waiting and laps_of[x['id']] != NO_LAPS))]
+    # Already synced, but the lap presses couldn't be read at the time.
+    retry = [x for x in acts if x['id'] in row_of and x['kind'] not in NO_LAP_KINDS and not laps_of[x['id']]]
     if not new and not retry:
         return
     for x in new + retry:
         add_segments(x)
 
     plan = sh.get(f"'{PLAN}'!A1:K")
-    res = merge(plan, wl, new, [x for x in retry if x['segs']])
-    for x in new + retry:
-        x['stations'] = res['stations'].get(x['id'])
+    res = merge(plan, wl, new) if new else {'keys': [], 'rows': [], 'links': {}, 'log': []}
     for line in res['log']:
         print(' ', line)
     if dry:
         for x in new + retry:
-            print('  laps', x['date'], x['kind'], laps_cell(x, x['stations']) or '(not read)')
+            print('  laps', x['date'], x['kind'], laps_cell(x) or '(not read)')
         return
     if res['keys']:
         write_log(sh, res['keys'], res['rows'])
@@ -208,11 +198,9 @@ def main():
         sh.call(f"/values/{gsheets.urllib.parse.quote(f'{TAB}!A:{LAST_COL}')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",
                 'POST', {'values': [tab_row(x, res['links'].get(x['id'], ''), stamp) for x in new]})
     for x in retry:
-        cell = laps_cell(x, x['stations'])
+        cell = laps_cell(x)
         if cell and cell != laps_of[x['id']]:
             sh.put(f"'{TAB}'!{LAST_COL}{row_of[x['id']]}", [[cell]])
-        if x['id'] in res['links']:
-            sh.put(f"'{TAB}'!D{row_of[x['id']]}", [[res['links'][x['id']]]])
     print(f'wrote {len(new)} Garmin rows, {len(res["keys"])} sessions')
 
 
