@@ -77,7 +77,7 @@ eq(back[0].exercises[0].sets.length, clone.exercises[0].sets.length, 'empty plan
 // ----- types -----
 eq(['push day', 'Push', 'Strength: Push', 'strength - push'].map(normType), ['push', 'push', 'push', 'push'], 'push spellings match');
 eq(['Push day', 'Legs', 'Arms + mobility', 'Surf?', 'surf', 'Run', 'hyrox', 'Golf'].map(displayType),
-   ['Strength: Push', 'Strength: Legs', 'Strength: Arms + Mobility', 'Surf', 'Surf', 'Run', 'Hyrox', 'Golf'], 'display types');
+   ['Strength: Push', 'Strength: Legs', 'Strength: Arms + Mobility', 'Surf', 'Surf', 'Run', 'Interval Training: Hyrox', 'Golf'], 'display types');
 eq([isLiftType('Surf?'), isLiftType('Rest'), isLiftType('Strength: Arms'), isLiftType('hyrox')], [false, false, true, false], 'lift detection');
 const now = new Date(); const todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
 const ord = orderedTypes(new History(sessions), todayStr);
@@ -310,6 +310,20 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   const rows = sessionToRows({ date: '2026-12-20', slot: 'AM', type: 'Pull', exercises: [ex] });
   eq(rows[2].slice(8, 10), ['125;45', '8;10'], 'drop: saved in one row like the old sheet');
   eq(parseAppRows(rows)[0].exercises[0].sets[1], { w: '125', r: '8', drop: [{ w: '45', r: '10' }] }, 'drop: round trip');
+}
+
+
+// ---------- Interval training (Hyrox) ----------
+{
+  const st = (name, time = '', w = '') => ({ kind: 'interval', name, variation: '', time, w, notes: '', sets: [] });
+  const mk = (date, exercises) => ({ date, slot: 'AM', source: 'app', type: 'Interval Training: Hyrox', exercises });
+  const src = mk('2026-12-01', [st('500m run', '2:10'), st('Sled push', '', '150'), st('500m run', '2:30')]);
+  const back = parseAppRows(sessionToRows(src))[0];
+  eq(back.exercises.map((e) => [e.kind, e.name, e.time, String(e.w)]), [['interval', '500m run', '2:10', ''], ['interval', 'Sled push', '', '150'], ['interval', '500m run', '2:30', '']], 'interval: round trip');
+  const h = new History([src]);
+  eq(h.lastStation('500m run', '2026-12-22', 1).ex.time, '2:30', 'interval: run 2 compares to run 2');
+  eq(cloneStructure(src, '2026-12-22', 'AM').exercises.map((e) => e.kind + e.time), ['interval', 'interval', 'interval'], 'interval: copy keeps stations, clears times');
+  eq([isLiftType('Interval Training: Hyrox'), normType('Interval Training: Hyrox')], [false, 'hyrox'], 'interval: not a lift, same type as old hyrox');
 }
 
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');

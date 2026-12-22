@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><title>ui test 26</title>
+<style>body{margin:0}iframe{width:390px;height:844px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Hyrox: Interval Training type, copy last Hyrox's stations, log times, faster/slower, total.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const shot = location.search.includes('shot');
+(async () => {
+  localStorage.clear();
+  const day = iso(new Date()), past = iso(new Date(Date.now() - 3 * 864e5));
+  const st = (n, name, t, w) => [past, 'AM', 'Interval Training: Hyrox', '', n, name, '', 'Interval', t, w, '', 'x', '', 'Interval', '', ''];
+  localStorage.setItem('cc.demoSheet', JSON.stringify([
+    [past, 'AM', 'Interval Training: Hyrox', '', '', '', '', '', '', '', '', 'x', '', '', true, ''],
+    st(1, '500m run', '2:10', ''), st(2, '500m ski erg', '', ''), st(3, '500m run', '', ''), st(4, 'Sled push', '', '150'),
+  ]));
+  f.src = `../index.html?demo=1#/new/${day}/PM`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const txt = (el) => el ? el.textContent.trim().replace(/\s+/g, ' ') : '(none)';
+  const typeIn = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+  try {
+    log('type chips: ' + qa('.chip').map(txt).filter((t) => /Interval|Hyrox/.test(t)).join(' / '));
+    W.location.hash = `#/new/${day}/PM/${encodeURIComponent('Interval Training: Hyrox')}`; await wait(500);
+    log('copy button: ' + txt(q('[data-copy]')));
+    q('[data-copy]').click(); await wait(600);
+    log('route: ' + W.location.hash + ' | title: ' + txt(q('.bar-title')));
+    log('cc.app: ' + JSON.stringify(JSON.parse(localStorage.getItem('cc.app')).find((s) => s.date === day)).slice(0, 300) + ' | cards: ' + qa('.ex').length + ' ' + txt(q('#exlist')).slice(0, 120));
+    log('stations: ' + qa('.ex.station').length + ' | first: ' + txt(q('.ex.station .ex-title')) + ' | last line: ' + txt(q('.ex.station .last')));
+    log('2nd last line: ' + txt(qa('.ex.station .last')[1]));
+    const t = qa('.ex.station [data-f="time"]');
+    log('time placeholder: ' + t[0].placeholder + ' | weight placeholder 4: ' + qa('.ex.station [data-f="w"]')[3].placeholder);
+    typeIn(t[0], '2:01'); typeIn(t[1], '2:20');
+    log('ind 1: ' + txt(qa('.station-ind')[0]) + ' | faster class: ' + qa('.ex.station')[0].classList.contains('faster'));
+    if (shot) { q('.ex.station').scrollIntoView({ block: 'start' }); return; }
+    q('#addEx') && log('add button: ' + txt(q('#addEx')));
+    await wait(3200);
+    const saved = JSON.parse(localStorage.getItem('cc.demoSheet')).filter((r) => r[0] === day && r[5]);
+    log('saved: ' + saved.map((r) => r[4] + ' ' + r[5] + ' ' + r[7] + ' ' + r[8]).slice(0, 3).join(' / '));
+    W.location.hash = `#/s/${day}/PM/log`; await wait(500);
+    log('total: ' + txt(q('.station-total')));
+    W.location.hash = `#/day/${day}`; await wait(500);
+    log('day view: ' + txt(q('.card .chip')) + ' | ' + txt(q('.ex-mini')));
+    log('DONE');
+  } catch (e) { log('ERROR ' + e.stack); }
+})();
+</script>

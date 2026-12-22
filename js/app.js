@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
-  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=43';
-import { auth } from './google.js?v=43';
-import { Store } from './store.js?v=43';
+  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isStation, isIntervalType, isPlannedType, parseTime, fmtTime, isCardioName, normalizeGroups, groupLabels, fmtMinutes,
+} from './core.js?v=44';
+import { auth } from './google.js?v=44';
+import { Store } from './store.js?v=44';
 
 // ---------- setup ----------
 
@@ -48,10 +48,12 @@ function typeClass(t) {
   if (n.includes('push')) return 't-push';
   if (n.includes('pull')) return 't-pull';
   if (n.includes('leg')) return 't-legs';
-  return isLiftType(n) ? 't-lift' : 't-other';
+  return isLiftType(n) ? 't-lift' : isIntervalType(n) ? 't-int' : 't-other';
 }
 
 function setsLine(ex) {
+  if (isStation(ex)) return [ex.time, ex.w && `${ex.w} lbs`].filter(Boolean).join(' · ');
+  if (isCardio(ex)) return [ex.min && `${ex.min} min`, ex.mi && `${ex.mi} mi`].filter(Boolean).join(' · ');
   const wu = warmups(ex).map(fmtSet).filter(Boolean);
   const work = working(ex).map(fmtSet).filter(Boolean).join(' · ');
   return (wu.length ? `(WU ${wu.join(', ')}) ` : '') + work;
@@ -242,14 +244,14 @@ function renderMonth(ym) {
 // Right-side button on a week row: straight into workout mode for a lifting
 // session you've set up, or "Start" for a lifting day planned in the sheet.
 function workoutButton(d, shown) {
-  const app = shown.find((x) => x.source === 'app' && isLiftType(x.type) && x.exercises.length && !x.done);
+  const app = shown.find((x) => x.source === 'app' && isPlannedType(x.type) && x.exercises.length && !x.done);
   if (app) {
     const started = app.exercises.some((x) => hasData(x) || (isCardio(x) && (x.min || x.mi)));
     return `<button class="btn small go-btn" data-go="#/s/${d}/${app.slot}/log">${started ? 'Resume' : 'Start Workout'}</button>`;
   }
   // Plan only for future days. Today, an unplanned lift goes straight to the
   // set-up screen (copy last / start empty) under "Start Workout".
-  const planned = shown.find((x) => isLiftType(x.type) && !x.done && !x.exercises.length && d >= todayISO());
+  const planned = shown.find((x) => isPlannedType(x.type) && !x.done && !x.exercises.length && d >= todayISO());
   if (planned) {
     const href = `#/new/${d}/${planned.slot}/${encodeURIComponent(displayType(planned.type))}`;
     return d > todayISO()
@@ -344,7 +346,7 @@ function sessionBlock(s) {
       ${doneBox(s)}<span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(displayType(s.type) || 'Workout')}</span>
       ${s.done ? '<b class="small done-note">Completed</b>' : ''}
       ${s.miles ? `<span class="small"><b>${esc(s.miles)}</b> mi</span>` : ''}
-      ${isLiftType(s.type) && !isHome(sessionLoc(s)) ? `<span class="small loc">@ ${esc(sessionLoc(s))}</span>` : ''}
+      ${isPlannedType(s.type) && !isHome(sessionLoc(s)) ? `<span class="small loc">@ ${esc(sessionLoc(s))}</span>` : ''}
       <span class="muted small src">${editable ? 'App' : 'Training Plan'}</span>
     </div>
     ${s.exercises.map((e) => `<div class="ex-mini">
@@ -367,7 +369,7 @@ function sessionBlock(s) {
       <button class="btn" data-dayedit="${key}|type">Change type</button>
       ${showMiles ? `<button class="btn" data-dayedit="${key}|miles">${s.miles ? 'Edit miles' : '+ Add miles'}</button>` : ''}
       ${!editable && s.exercises.length ? `<button class="btn" data-repeat="${s.date}|${s.slot}">Repeat this workout</button>` : ''}
-      ${!editable && !s.exercises.length && isLiftType(s.type) ? `<button class="btn" data-go="#/new/${s.date}/${s.slot}/${encodeURIComponent(displayType(s.type))}">Plan this workout</button>` : ''}
+      ${!editable && !s.exercises.length && isPlannedType(s.type) ? `<button class="btn" data-go="#/new/${s.date}/${s.slot}/${encodeURIComponent(displayType(s.type))}">Plan this workout</button>` : ''}
     </div></div>`;
 }
 
@@ -412,7 +414,7 @@ function repeatSession(key) {
   if (!target || !/^\d{4}-\d{2}-\d{2}$/.test(target)) return;
   const slotTo = (prompt('AM or PM?', slot) || slot).toUpperCase() === 'PM' ? 'PM' : 'AM';
   if (store.get(sessionKey(target, slotTo)) && !confirm(`Replace the ${slotTo} session on ${nice(target)}?`)) return;
-  store.upsert(cloneStructure(src, target, slotTo, undefined, isLiftType(src.type) ? DEFAULT_LOCATION : ''));
+  store.upsert(cloneStructure(src, target, slotTo, undefined, isPlannedType(src.type) ? DEFAULT_LOCATION : ''));
   go(`#/s/${target}/${slotTo}`);
 }
 
@@ -422,7 +424,7 @@ function repeatSession(key) {
 function pastDays(date, type) {
   const lastSame = type ? store.history.lastOfType(type, date) : null;
   const others = [];
-  if (isLiftType(type) && lastSame) {
+  if (isPlannedType(type) && lastSame) {
     for (const s of store.history.sessions) {
       if (s.date >= date || normType(s.type) !== normType(type) || !s.exercises.some(hasData) || s === lastSame) continue;
       others.push(s);
@@ -449,7 +451,7 @@ function pastDaysHtml(date, type) {
 function renderNew(date, slot = 'AM', type = '', locParam = '') {
   date = date || todayISO();
   const chosen = type ? displayType(type) : '';
-  const lift = chosen && isLiftType(chosen);
+  const lift = chosen && isPlannedType(chosen);
   const loc = locParam || DEFAULT_LOCATION;
   const link = (t, sl = slot) => `#/new/${date}/${sl}/${encodeURIComponent(t)}`;
   onTypePick = (t) => go(link(t));
@@ -496,7 +498,7 @@ function renderSession(date, slot, forceMode) {
     draft = JSON.parse(JSON.stringify(saved));
     mode = forceMode === 'log' || forceMode === 'plan' ? forceMode : date > todayISO() ? 'plan' : 'log';
   }
-  const lift = isLiftType(draft.type) || draft.exercises.length;
+  const lift = isPlannedType(draft.type) || draft.exercises.length;
   $app.innerHTML = `
     <div class="bar sticky">
       <button class="btn ghost" data-back="#/week/${date}">‹</button>
@@ -507,14 +509,16 @@ function renderSession(date, slot, forceMode) {
       <button class="${mode === 'plan' ? 'on' : ''}" data-mode="plan">Plan</button>
       <button class="${mode === 'log' ? 'on' : ''}" data-mode="log">Workout</button>
     </div>` : ''}
-    ${isLiftType(draft.type) ? `<div class="inline loc-row"><label class="lbl">Location</label>
+    ${isPlannedType(draft.type) ? `<div class="inline loc-row"><label class="lbl">Location</label>
       <input id="sLoc" list="dl-loc" value="${esc(sessionLoc(draft))}">
       <datalist id="dl-loc">${[...store.history.locations(), 'Hotel'].map((l) => `<option value="${esc(l)}">`).join('')}</datalist></div>
       ${isHome(sessionLoc(draft)) ? '' : '<p class="small muted">Away from your home gym: machines and cables only compare against past sessions here. Barbell, dumbbell and bodyweight compare everywhere.</p>'}` : ''}
-    ${isLiftType(draft.type) && !draft.exercises.length && pastDaysHtml(date, draft.type)
+    ${isPlannedType(draft.type) && !draft.exercises.length && pastDaysHtml(date, draft.type)
       ? `<div class="card" id="pastDays"><label class="lbl">Start from a past ${esc(shortType(draft.type))} day</label>${pastDaysHtml(date, draft.type)}</div>` : ''}
     <div id="exlist">${draft.exercises.map((e, i) => exerciseCard(e, i)).join('')}</div>
-    ${lift ? '<button class="btn block" id="addEx">+ Add exercise</button>' : ''}
+    ${isIntervalType(draft.type) && stationTotal(draft.exercises) ? `<div class="card station-total"><span class="lbl">Total time</span> <b id="stTotal">${stationTotal(draft.exercises)}</b> <span class="muted small">across ${draft.exercises.filter((x) => isStation(x) && x.time).length} stations</span></div>` : ''}
+    ${lift ? `<button class="btn block" id="addEx">${isIntervalType(draft.type) ? '+ Add station' : '+ Add exercise'}</button>` : ''}
+    <datalist id="dl-st">${[...new Set(store.history.sessions.flatMap((x) => x.exercises.filter(isStation).map((y) => y.name)))].map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
     ${lift && mode === 'plan' && draft.exercises.length ? '<button class="btn primary block" data-mode="log">Done planning · go to workout</button>' : ''}
     ${garminCard(draft) ? `<div class="card">${garminCard(draft)}</div>` : ''}
     <div class="card">
@@ -531,7 +535,7 @@ function renderSession(date, slot, forceMode) {
 }
 
 function curLoc() {
-  return isLiftType(draft.type) ? sessionLoc(draft) : undefined;
+  return isPlannedType(draft.type) ? sessionLoc(draft) : undefined;
 }
 
 function prevFor(e) {
@@ -594,6 +598,40 @@ function cardioCard(e, i) {
   </div>`;
 }
 
+// Interval station (Hyrox etc.): time and optional weight. Faster than last time = green.
+function stationCard(e, i) {
+  const nth = draft.exercises.slice(0, i).filter((x) => isStation(x) && exKey(x.name) === exKey(e.name)).length;
+  const last = e.name ? store.history.lastStation(e.name, draft.date, nth) : null;
+  const lt = last && last.ex.time, lw = last && last.ex.w;
+  const lastTxt = last ? (lt || lw ? `Last ${niceShort(last.session.date)}: ${[lt, lw && `${lw} lbs`].filter(Boolean).join(' · ')}` : `First time logging this · planned ${niceShort(last.session.date)}`) : '';
+  const now = parseTime(e.time), before = parseTime(lt);
+  const diff = !isNaN(now) && !isNaN(before) ? now - before : NaN;
+  const ind = isNaN(diff) ? '' : diff < 0 ? `<span class="ind up">▲ ${fmtTime(-diff)} faster</span>` : diff > 0 ? `<span class="ind down">${fmtTime(diff)} slower</span>` : '<span class="ind same">same</span>';
+  const name = mode === 'plan' || !e.name
+    ? `<input class="station-name" data-f="name" value="${esc(e.name)}" placeholder="Station (e.g. 500m row)" list="dl-st">`
+    : `<span class="ex-title">${esc(e.name)}</span>`;
+  return `<div class="card ex ${ssClass(i)} station ${diff < 0 ? 'faster' : ''}" data-i="${i}"${ssAttr(i)}>
+    <div class="ex-head">${numBadge(i)}${name}</div>
+    ${lastTxt ? `<div class="last muted small">${esc(lastTxt)}</div>` : ''}
+    <div class="cardio-fields">
+      <label><span class="lbl">Time</span><input data-f="time" inputmode="numeric" value="${esc(e.time || '')}" placeholder="${esc(lt || 'm:ss')}"></label>
+      <label><span class="lbl">Weight</span><input data-f="w" inputmode="decimal" value="${esc(e.w || '')}" placeholder="${esc(lw ? lw + ' lbs' : 'optional')}"></label>
+    </div>
+    <div class="station-ind">${ind}</div>
+    <input class="ex-notes" data-f="notes" value="${esc(e.notes)}" placeholder="Notes">
+    ${mode === 'plan' ? `<div class="plan-row"><span class="spacer"></span>
+      <button class="btn small" data-act="up" ${i === 0 ? 'disabled' : ''}>↑</button>
+      <button class="btn small" data-act="down" ${i === draft.exercises.length - 1 ? 'disabled' : ''}>↓</button>
+      <button class="btn small danger" data-act="del">✕</button></div>` : ''}
+  </div>`;
+}
+
+// Total of station times for an interval session.
+function stationTotal(ex) {
+  const t = ex.filter(isStation).map((e) => parseTime(e.time)).filter((x) => !isNaN(x));
+  return t.length ? fmtTime(t.reduce((a, b) => a + b, 0)) : '';
+}
+
 let swipeOpen = null; // index of the card showing Skip / Delete
 
 function exerciseCard(e, i) {
@@ -618,6 +656,7 @@ function exerciseCard(e, i) {
   }
   // A planned walk / stair stepper with nothing logged becomes cardio.
   if (!e.kind && e.name && isCardioName(e.name) && !hasData(e)) { e.kind = 'cardio'; e.sets = []; saveDraft(); }
+  if (isStation(e)) return stationCard(e, i);
   if (isCardio(e)) return cardioCard(e, i);
   const { same, any, ref } = prevFor(e);
   const head = `<div class="ex-head">
@@ -1215,6 +1254,13 @@ function bindSession() {
       const ins = card.querySelector('.ins-slot'); if (ins) ins.innerHTML = insightsHtml(e, ref);
     } else if (ev.target.dataset.f) {
       e[ev.target.dataset.f] = ev.target.value;
+      if (isStation(e) && ev.target.dataset.f === 'time') {
+        // refresh faster/slower and the total without losing focus
+        const tmp = document.createElement('div'); tmp.innerHTML = stationCard(e, i);
+        card.querySelector('.station-ind').innerHTML = tmp.querySelector('.station-ind').innerHTML;
+        card.classList.toggle('faster', tmp.firstElementChild.classList.contains('faster'));
+        const tot = document.getElementById('stTotal'); if (tot) tot.textContent = stationTotal(draft.exercises);
+      }
     } else if (ev.target.dataset.s) {
       const row = ev.target.closest('.set-row');
       const j = +row.dataset.j;
@@ -1325,7 +1371,7 @@ function bindSession() {
       if (known) { n = known.name; v = known.lastVar; }
       if (exKey(n) !== exKey(e.name)) e.variation = v;
       e.name = n; nameOpen = null;
-      if (!isCardio(e) && isCardioName(n) && !hasData(e)) { e.kind = 'cardio'; e.sets = []; }
+      if (!isCardio(e) && !isStation(e) && isCardioName(n) && !hasData(e)) { e.kind = 'cardio'; e.sets = []; }
     } else if (act === 'cardio') {
       if (isCardio(e)) {
         delete e.kind; delete e.min; delete e.mi;
@@ -1380,6 +1426,12 @@ function bindSession() {
 
   const addEx = document.getElementById('addEx');
   if (addEx) addEx.onclick = () => {
+    if (isIntervalType(draft.type)) {
+      draft.exercises.push({ kind: 'interval', name: '', variation: '', time: '', w: '', notes: '', sets: [] });
+      saveDraft(true); renderSession(draft.date, draft.slot);
+      [...$app.querySelectorAll('.station-name')].pop()?.focus();
+      return;
+    }
     draft.exercises.push({ name: '', variation: '', notes: '', sets: [{ w: '', r: '' }, { w: '', r: '' }, { w: '', r: '' }] });
     // stay in Workout mode: the name dropdown works there too
     nameOpen = draft.exercises.length - 1; nameExpanded = false; varOpen = null;

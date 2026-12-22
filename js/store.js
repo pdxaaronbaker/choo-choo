@@ -2,9 +2,9 @@
 // Every edit lands in localStorage first, so a dead gym signal or an expired
 // sign-in never loses a set. The sync queue pushes changes when it can.
 
-import { parseTrainingPlan, parseAppRows, parseGarminRows, splitCombined, normalizeGroups, sessionToRows, sessionKey, sortSessions, History } from './core.js?v=43';
-import { SheetsClient, AuthError } from './google.js?v=43';
-import { demoSourceRows } from './demo.js?v=43';
+import { parseTrainingPlan, parseAppRows, parseGarminRows, splitCombined, normalizeGroups, sessionToRows, sessionKey, sortSessions, History } from './core.js?v=44';
+import { SheetsClient, AuthError } from './google.js?v=44';
+import { demoSourceRows } from './demo.js?v=44';
 
 const LS = {
   cache: 'cc.cache',

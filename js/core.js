@@ -32,7 +32,7 @@ export function parseDateLabel(s) {
 // "Strength: Push", "push day" and "Push" all reduce to "push".
 export function normType(t) {
   let s = (t || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  s = s.replace(/^strength\s*[:\-]\s*/, '').replace(/[?!.]+$/, '').trim();
+  s = s.replace(/^strength\s*[:\-]\s*/, '').replace(/^interval(?: training)?\s*[:\-]\s*/, '').replace(/[?!.]+$/, '').trim();
   s = s.replace(/\s*day$/, '').trim();
   if (s === 'leg') s = 'legs';
   if (s === 'surfing') s = 'surf';
@@ -52,9 +52,20 @@ export function isLiftType(t) {
 
 const title = (n) => n.replace(/\b\w/g, (c) => c.toUpperCase());
 
+// Interval sessions (Hyrox, HIIT, circuits): a list of timed stations, no sets.
+const INTERVAL_WORDS = /\b(hyrox|hiit|intervals?|interval training|crossfit|circuit|metcon|emom|amrap)\b/;
+export function isIntervalType(t) {
+  const raw = (t || '').trim().toLowerCase();
+  return /^interval\b/.test(raw) || INTERVAL_WORDS.test(normType(t));
+}
+// Workouts built from a list of exercises or stations (lifting and intervals).
+export const isPlannedType = (t) => isLiftType(t) || isIntervalType(t);
+const SUB_NAMES = { hyrox: 'Hyrox', hiit: 'HIIT', emom: 'EMOM', amrap: 'AMRAP', crossfit: 'CrossFit', metcon: 'Metcon' };
+
 export function displayType(t) {
   const n = normType(t);
   if (!n) return '';
+  if (isIntervalType(t)) return /^interval(s| training)?$/.test(n) ? 'Interval Training' : `Interval Training: ${SUB_NAMES[n] || title(n)}`;
   if (n === 'strength') return 'Strength';
   return isLiftType(t) ? `Strength: ${title(n)}` : title(n);
 }
@@ -115,6 +126,29 @@ export function isCardioName(name) {
   return CARDIO_RE.test(name || '');
 }
 export const isCardio = (e) => !!e && e.kind === 'cardio';
+export const isStation = (e) => !!e && e.kind === 'interval';
+// "4:32" -> 272 seconds, "45" -> 45 seconds... minutes? Treat a bare number as minutes.
+export function parseTime(v) {
+  const t = String(v || '').trim();
+  if (!t) return NaN;
+  const p = t.split(':').map(Number);
+  if (p.some(isNaN)) return NaN;
+  if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
+  if (p.length === 2) return p[0] * 60 + p[1];
+  return p[0] * 60;
+}
+export function fmtTime(sec) {
+  if (sec == null || isNaN(sec)) return '';
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = String(sec % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+}
+const capFirst = (n) => n.charAt(0).toUpperCase() + n.slice(1);
+// Old sheet rows packed two stations per line ("500m run" | "500m ski erg").
+export function toStations(exercises) {
+  return exercises.flatMap((e) => (e.kind || hasData(e) ? [e] : [e.name, e.variation].map((n) => cleanName(n)).filter(Boolean)
+    .map((n) => ({ kind: 'interval', name: capFirst(n), variation: '', time: '', w: '', notes: '', sets: [] }))));
+}
 const num = (v) => { const m = String(v || '').match(/-?\d+(\.\d+)?/); return m ? m[0] : ''; };
 
 // ---------- supersets ----------
@@ -221,7 +255,7 @@ export function parseTrainingPlan(rows) {
       else owner = am;
     }
     for (const s of [am, pm]) {
-      const ex = s === owner ? exercises : [];
+      const ex = s === owner ? (isIntervalType(s.type) ? toStations(exercises) : exercises) : [];
       if (!s.type && !ex.length && !s.miles) continue;
       out.push({
         id: `sheet:${day.date}:${s.slot}`,
@@ -356,6 +390,12 @@ export function parseAppRows(rows) {
       const g = splitGroup(name);
       ex = s.exercises[order - 1] = { name: g.name, variation: cell(r, 6), notes: '', sets: [], warm: [], ...(g.group ? { group: g.group } : {}) };
     }
+    if (cell(r, 13).toLowerCase() === 'interval') {
+      ex.kind = 'interval'; ex.time = cell(r, 8); ex.w = cell(r, 9);
+      if (cell(r, 10)) ex.notes = cell(r, 10);
+      if (/^true$/i.test(cell(r, 15))) ex.skipped = true;
+      continue;
+    }
     if (cell(r, 13).toLowerCase() === 'cardio') {
       ex.kind = 'cardio'; ex.min = num(cell(r, 8)); ex.mi = num(cell(r, 9));
       if (cell(r, 10)) ex.notes = cell(r, 10);
@@ -401,6 +441,13 @@ export function sessionToRows(s, stamp = new Date().toISOString()) {
   const labels = groupLabels(s.exercises);
   const nameOf = (e, i) => (labels[i] ? `${labels[i]}. ${cleanName(e.name)}` : cleanName(e.name));
   s.exercises.forEach((e, i) => {
+    if (isStation(e)) {
+      rows.push([
+        ...base, '', i + 1, nameOf(e, i), cleanName(e.variation),
+        'Interval', e.time || '', toCell(e.w), e.notes || '', stamp, loc, 'Interval', '', e.skipped ? true : '',
+      ]);
+      return;
+    }
     if (isCardio(e)) {
       rows.push([
         ...base, '', i + 1, nameOf(e, i), cleanName(e.variation),
@@ -570,7 +617,9 @@ export class History {
 
   // The full session (skipped exercises included), for "copy this day".
   original(date, slot) {
-    return this.raw.find((s) => s.date === date && s.slot === slot && s.exercises.length) || null;
+    // The app's copy of a day wins over the Training Plan's (that's what the app shows).
+    const all = this.raw.filter((s) => s.date === date && s.slot === slot && s.exercises.length);
+    return all.find((s) => s.source === 'app') || all[0] || null;
   }
 
   *entries(name, before) {
@@ -654,6 +703,22 @@ export class History {
     return sets.length ? sets : null;
   }
 
+  // Most recent interval station with this name: one with a time if any, else the latest planned.
+  // nth: which repeat of this station (Hyrox has 8 runs: run 3 compares to run 3).
+  lastStation(name, before, nth = 0) {
+    const k = exKey(name);
+    let planned = null;
+    for (const s of this.sessions) {
+      if (before && s.date >= before) continue;
+      const same = s.exercises.filter((e) => isStation(e) && exKey(e.name) === k);
+      if (!same.length) continue;
+      const e = same[Math.min(nth, same.length - 1)];
+      if (e.time || e.w) return { session: s, ex: e };
+      if (!planned) planned = { session: s, ex: e };
+    }
+    return planned;
+  }
+
   // Most recent cardio entry with this name that has minutes or miles.
   lastCardio(name, before) {
     const k = exKey(name);
@@ -668,7 +733,7 @@ export class History {
     const n = normType(type);
     for (const s of this.sessions) {
       if (before && s.date >= before) continue;
-      if (normType(s.type) === n && s.exercises.some(hasData)) return s;
+      if (normType(s.type) === n && s.exercises.some((e) => hasData(e) || isStation(e))) return s;
     }
     return null;
   }
@@ -727,7 +792,10 @@ export function cloneStructure(src, date, slot, type, location) {
     notes: '',
     exercises: normalizeGroups(src.exercises
       .filter((e) => cleanName(e.name))
-      .map((e) => (isCardio(e) || (isCardioName(e.name) && !hasData(e)) ? {
+      .map((e) => (isStation(e) ? {
+        name: cleanName(e.name), variation: cleanName(e.variation), notes: '', kind: 'interval', time: '', w: '', sets: [],
+        ...(e.group ? { group: e.group } : {}),
+      } : isCardio(e) || (isCardioName(e.name) && !hasData(e)) ? {
         name: cleanName(e.name), variation: cleanName(e.variation), notes: '', kind: 'cardio', min: '', mi: '', sets: [],
         ...(e.group ? { group: e.group } : {}),
       } : {
@@ -748,7 +816,7 @@ export function cloneStructure(src, date, slot, type, location) {
 
 // ---------- type picker ordering ----------
 
-export const CORE_TYPES = ['Strength: Push', 'Strength: Pull', 'Strength: Legs', 'Strength: Full Body', 'Surf', 'Run', 'Rest', 'Golf', 'Yoga', 'Walk', 'Hike'];
+export const CORE_TYPES = ['Strength: Push', 'Strength: Pull', 'Strength: Legs', 'Strength: Full Body', 'Interval Training: Hyrox', 'Surf', 'Run', 'Rest', 'Golf', 'Yoga', 'Walk', 'Hike'];
 
 // Core types ordered by use in the last 90 days, then by most recent use.
 // Everything else in your history goes to "older", newest first.

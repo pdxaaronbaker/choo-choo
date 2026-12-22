@@ -299,3 +299,14 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .drop-row input { font-weight: 600; border-style: dashed; }
 .drop-lbl { font-size: 11px; color: var(--muted); text-align: center; text-transform: uppercase; letter-spacing: .04em; }
 .drop-del { background: none; border: 0; color: var(--muted); font-size: 13px; padding: 0; cursor: pointer; }
+
+/* Interval training (Hyrox): stations with a time */
+:root { --int: #ff6fae; }
+.t-int { color: var(--int); } .chip.sel.t-int { background: var(--int); }
+.chip.t-int { border-color: var(--int); }
+.station .station-name { flex: 1; font-weight: 700; font-size: 17px; }
+.station-ind { min-height: 4px; font-size: 13px; margin: 2px 0 6px; }
+.station-ind .ind.up { color: var(--up); } .station-ind .ind.down { color: var(--down); }
+.card.station.faster { border-color: var(--up); }
+.station-total { display: flex; align-items: baseline; gap: 8px; }
+.station-total b { font-size: 20px; }
