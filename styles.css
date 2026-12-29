@@ -23,6 +23,12 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 a { color: inherit; text-decoration: none; }
+/* The page itself never scrolls: header, scrolling middle, tab bar. Nothing is pinned
+   with position: fixed, because iOS misplaces fixed bars after the keyboard closes. */
+html { height: 100%; overflow: hidden; }
+body { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
+/* Home screen app: 100vh is the full screen; the others can come up short of the bottom. */
+@media (display-mode: standalone) { body { height: 100vh; } }
 input, textarea, button { font: inherit; color: inherit; }
 input, textarea {
   background: var(--card2); border: 1px solid var(--line); border-radius: 10px;
@@ -31,7 +37,7 @@ input, textarea {
 input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
 
 .top {
-  position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center;
+  flex: none; position: relative; z-index: 10; display: flex; justify-content: space-between; align-items: center;
   padding: calc(var(--safe-top) + 8px) 16px 8px; background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
@@ -43,10 +49,13 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: tr
 .pill.demo { color: var(--lift); }
 .pill:empty { display: none; }
 
-main { padding: 12px 12px calc(80px + var(--safe-bot)); max-width: 640px; margin: 0 auto; }
+main {
+  flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: 12px max(12px, calc(50% - 308px)) 24px; /* content column maxes out at 616px */
+}
 
 .tabbar {
-  position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: rgba(17, 19, 23, 0.96);
+  flex: none; position: relative; display: flex; background: var(--bg);
   border-top: 1px solid var(--line); padding-bottom: var(--safe-bot); z-index: 10;
 }
 .tabbar a { flex: 1; text-align: center; padding: 14px 0; color: var(--muted); font-size: 14px; font-weight: 600; }
@@ -65,7 +74,7 @@ main { padding: 12px 12px calc(80px + var(--safe-bot)); max-width: 640px; margin
 .btn.block { display: block; width: 100%; margin: 8px 0; text-align: left; }
 
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
-.bar.sticky { position: sticky; top: var(--top-h, calc(var(--safe-top) + 45px)); background: var(--bg); z-index: 5; padding: 4px 0; }
+.bar.sticky { position: sticky; top: -12px; background: var(--bg); z-index: 5; padding: 4px 0; }
 .bar-title { font-weight: 700; font-size: 17px; text-align: center; flex: 1; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .row-actions.tight { margin: 6px 0 2px; }

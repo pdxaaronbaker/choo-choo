@@ -28,12 +28,18 @@ const shot = location.search.includes('shot');
     mouse('mousedown', h); await wait(50); mouse('mousemove', h, mid(h) + 40, W); await wait(500);
     log('moved before hold, reordering: ' + q('#exlist').classList.contains('reordering'));
     mouse('mouseup', h, undefined, W); await wait(50);
+    W.requestAnimationFrame = (fn) => W.setTimeout(fn, 16); // headless Chrome barely draws frames
     // real hold + drag card 1 below card 3
     h = qa('.ex-head')[0];
     mouse('mousedown', h); await wait(500);
     log('after hold, reordering: ' + q('#exlist').classList.contains('reordering') + ' | lifted: ' + !!q('.ex.lifted'));
     const third = qa('.ex')[2];
-    mouse('mousemove', h, mid(third) + 5, W); await wait(100);
+    const app = q('#app');
+    mouse('mousemove', h, app.getBoundingClientRect().bottom - 10, W); await wait(300);
+    log('held at the bottom edge: list scrolls ' + (app.scrollTop > 0) + ' (list ' + app.scrollHeight + ' in ' + app.clientHeight + ')');
+    mouse('mousemove', h, app.getBoundingClientRect().top + 5, W); await wait(700);
+    log('held at the top edge: back to ' + app.scrollTop);
+    mouse('mousemove', h, third.getBoundingClientRect().bottom - 3, W); await wait(100);
     if (shot) return;
     mouse('mouseup', h, undefined, W); await wait(400);
     log('after drop: ' + names());

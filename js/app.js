@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isStation, isIntervalType, isPlannedType,  isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=47';
-import { auth } from './google.js?v=47';
-import { Store } from './store.js?v=47';
+} from './core.js?v=48';
+import { auth } from './google.js?v=48';
+import { Store } from './store.js?v=48';
 
 // ---------- setup ----------
 
@@ -15,16 +15,28 @@ cfg.demo = !cfg.clientId || params.has('demo');
 const redirect = auth.handleRedirect();
 const store = new Store(cfg);
 const $app = document.getElementById('app');
-// Keep the session title bar pinned right under the header, whatever its
-// real height is on this phone (notch / Dynamic Island).
-const setTopH = () => {
-  const h = document.querySelector('.top');
-  if (h) document.documentElement.style.setProperty('--top-h', h.getBoundingClientRect().height + 'px');
+// Only #app scrolls (see styles.css). When the iPhone keyboard opens, iOS slides the
+// whole page up and sometimes leaves it there, bars and all. Once nothing is being
+// typed in, put the page back.
+const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+const unshift = () => { if (!typing() && (window.scrollY || window.scrollX || window.visualViewport?.offsetTop)) window.scrollTo(0, 0); };
+const settle = () => [0, 100, 400].forEach((ms) => setTimeout(unshift, ms)); // the keyboard takes a moment to slide away
+document.addEventListener('focusout', settle);
+// Locking the phone or switching apps closes the keyboard without a focusout, so end
+// typing on the way out (every keystroke is already saved) and lay the page out fresh
+// on the way back in.
+const leave = () => { if (typing()) document.activeElement.blur(); };
+const comeBack = () => {
+  document.body.style.height = 'calc(100vh - 1px)'; // any change makes iOS redo the layout
+  requestAnimationFrame(() => { document.body.style.height = ''; });
+  setTimeout(() => { document.body.style.height = ''; }, 150);
+  settle();
 };
-setTopH();
-if (window.ResizeObserver && document.querySelector('.top')) new ResizeObserver(setTopH).observe(document.querySelector('.top'));
-window.addEventListener('resize', setTopH);
-window.addEventListener('orientationchange', () => setTimeout(setTopH, 300));
+document.addEventListener('visibilitychange', () => (document.hidden ? leave() : comeBack()));
+window.addEventListener('pagehide', leave);
+window.addEventListener('pageshow', (ev) => { if (ev.persisted) comeBack(); });
+window.addEventListener('scroll', unshift);
+window.visualViewport?.addEventListener('resize', settle);
 const $status = document.getElementById('status');
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -76,7 +88,7 @@ window.addEventListener('hashchange', () => {
   else if (navStack.length > 1 && navStack[navStack.length - 2] === h) navStack.pop();
   else navStack.push(h);
   draft = null; dayEdit = null; varOpen = null; varExpanded = false; nameOpen = null; nameExpanded = false; swipeOpen = null;
-  render(); window.scrollTo(0, 0);
+  render(); $app.scrollTo(0, 0);
 });
 function goBack(fallback) {
   if (navStack.length > 1) history.back(); else go(fallback || '#/week');
@@ -1104,7 +1116,7 @@ function bindReorder(exlist) {
     card.classList.add('lifted');
     // keep the lifted card under the finger after everything shrinks
     const after = card.getBoundingClientRect();
-    window.scrollBy(0, after.top + after.height / 2 - lastY);
+    $app.scrollBy(0, after.top + after.height / 2 - lastY);
     drag = { card };
     autoScroll();
   };
@@ -1142,9 +1154,9 @@ function bindReorder(exlist) {
 
   const autoScroll = () => {
     if (!drag) return;
-    const edge = 90, bottom = window.innerHeight - 120;
-    if (lastY < edge) window.scrollBy(0, -8);
-    else if (lastY > bottom) window.scrollBy(0, 8);
+    const box = $app.getBoundingClientRect(), edge = box.top + 40, bottom = box.bottom - 50;
+    if (lastY < edge) $app.scrollBy(0, -8);
+    else if (lastY > bottom) $app.scrollBy(0, 8);
     moveTo(lastY);
     raf = requestAnimationFrame(autoScroll);
   };
@@ -1173,9 +1185,9 @@ function bindReorder(exlist) {
       varOpen = null; nameOpen = null;
       saveDraft(true);
     }
-    const y = window.scrollY;
+    const y = $app.scrollTop;
     renderSession(draft.date, draft.slot);
-    window.scrollTo(0, y);
+    $app.scrollTo(0, y);
   };
 
   // swipe left on a header: Skip / Delete

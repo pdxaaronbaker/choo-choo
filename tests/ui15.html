@@ -16,7 +16,7 @@ const shot = location.search.includes('shot');
   try {
     q('[data-copy]').click(); await wait(400);
     W.location.hash = W.location.hash.replace(/\/(plan|log)$/, '') + '/log'; await wait(500);
-    W.scrollTo(0, 900); await wait(300);
+    q('#app').scrollTo(0, 900); await wait(300); log('scrolled: ' + q('#app').scrollTop);
     const top = q('.top').getBoundingClientRect(), bar = q('.bar.sticky').getBoundingClientRect();
     log('header bg: ' + W.getComputedStyle(q('.top')).backgroundColor + ' | backdrop: ' + (W.getComputedStyle(q('.top')).backdropFilter || 'none'));
     log('header bottom ' + top.bottom + ' | bar top ' + bar.top + ' | gap ' + (bar.top - top.bottom));
