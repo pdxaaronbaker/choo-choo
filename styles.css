@@ -322,3 +322,7 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 .gm-cmp table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .gm-cmp th { font-weight: 500; } .gm-cmp th, .gm-cmp td { padding: 4px 0; text-align: right; white-space: nowrap; }
 .gm-cmp th:first-child, .gm-cmp td:first-child { text-align: left; }
+
+/* Finishing a workout that looks cut short */
+.short-card { border-color: var(--lift); }
+.short-card .small { margin: 6px 0 0; }

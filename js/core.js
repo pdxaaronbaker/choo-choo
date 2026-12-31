@@ -380,7 +380,8 @@ export function parseAppRows(rows) {
       s.miles = cell(r, 3);
       s.notes = cell(r, 10);
       s.location = cell(r, 12);
-      s.done = /^true$/i.test(cell(r, 14));
+      s.done = /^(true|shortened)$/i.test(cell(r, 14));
+      if (/^shortened$/i.test(cell(r, 14))) s.short = true; // cut short: counts everywhere, but isn't the day to copy
       continue;
     }
     if (!s.type) s.type = cell(r, 2);
@@ -437,7 +438,7 @@ const toCell = (v) => {
 export function sessionToRows(s, stamp = new Date().toISOString()) {
   const base = [s.date, s.slot, s.type || ''];
   const loc = isLiftType(s.type) ? (s.location || DEFAULT_LOCATION) : (s.location || '');
-  const rows = [[...base, toCell(s.miles), '', '', '', '', '', '', s.notes || '', stamp, loc, '', s.done ? true : '']];
+  const rows = [[...base, toCell(s.miles), '', '', '', '', '', '', s.notes || '', stamp, loc, '', s.done ? (s.short ? 'Shortened' : true) : '']];
   const labels = groupLabels(s.exercises);
   const nameOf = (e, i) => (labels[i] ? `${labels[i]}. ${cleanName(e.name)}` : cleanName(e.name));
   s.exercises.forEach((e, i) => {
@@ -730,13 +731,17 @@ export class History {
     return null;
   }
 
+  // The workout to copy: the last full one. A shortened one only if there's nothing else.
   lastOfType(type, before) {
     const n = normType(type);
+    let short = null;
     for (const s of this.sessions) {
       if (before && s.date >= before) continue;
-      if (normType(s.type) === n && s.exercises.some((e) => hasData(e) || isStation(e))) return s;
+      if (normType(s.type) !== n || !s.exercises.some((e) => hasData(e) || isStation(e))) continue;
+      if (!s.short) return s;
+      if (!short) short = s;
     }
-    return null;
+    return short;
   }
 
   // Autocomplete lists
@@ -870,6 +875,22 @@ export const PO_REP_SLACK = 2;
 export const PO_VOLUME_FLOOR = 0.9;
 
 const loggedSet = (s) => { const p = bestPair(s); return p && !isNaN(p.r) && p.r > 0 ? p : null; };
+
+// Does this lifting day look cut short? Compares it to its own plan and to the last
+// full day of the same type. Returns { cut: [names not done], sets, refSets } or null.
+// One missed finisher on an otherwise full day doesn't count as short.
+export const SHORT_SETS = 0.9; // under 90% of last time's sets, or 2+ exercises not done
+export function looksShort(s, ref) {
+  if (!isLiftType(s.type)) return null;
+  const nSets = (e) => (e.skipped || isCardio(e) ? 0 : working(e).filter(loggedSet).length);
+  const did = (e) => !e.skipped && (isCardio(e) ? !!(e.min || e.mi) : nSets(e) > 0);
+  const total = (x) => x.exercises.reduce((n, e) => n + nSets(e), 0);
+  const list = s.exercises.filter((e) => cleanName(e.name));
+  const sets = total(s), refSets = ref ? total(ref) : 0;
+  if (!sets) return null; // nothing lifted yet
+  const cut = list.filter((e) => !did(e)).map((e) => cleanName(e.name));
+  return cut.length >= 2 || sets < refSets * SHORT_SETS ? { cut, sets, refSets } : null;
+}
 
 export function overloadStatus(cur, prev) {
   const B = prev ? working(prev).map(loggedSet).filter(Boolean) : [];

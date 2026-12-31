@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><title>ui test 30</title>
+<style>body{margin:0}iframe{width:390px;height:844px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Shortened workouts: suggested at the end, saved, and skipped by Copy last.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+(async () => {
+  localStorage.clear();
+  const T = 'Strength: Push', at = (n) => iso(new Date(Date.now() + n * 864e5)), day = at(0), full = at(-1), next = at(5);
+  const mk = (d, list, done) => [[d, 'AM', T, '', '', '', '', '', '', '', '', 'x', 'Compound Solana Beach', '', done, ''],
+    ...list.flatMap(([n, v, sets, w, skip], i) => Array.from({ length: sets }, (_, k) => [d, 'AM', T, '', i + 1, n, v, k + 1, w, w ? 10 : '', '', 'x', 'Compound Solana Beach', 'lb', '', skip ? true : '']))];
+  localStorage.setItem('cc.demoSheet', JSON.stringify([
+    ...mk(full, [['Zed press', 'Cable', 4, 100], ['Zed fly', 'Cable', 3, 50], ['Zed raise', 'Cable', 3, 20], ['Zed crunch', 'Cable', 3, 90]], true),
+    ...mk(day, [['Zed press', 'Cable', 4, 110], ['Zed fly', 'Cable', 3, 50], ['Zed raise', 'Cable', 3, ''], ['Zed crunch', 'Cable', 3, '', true]], '')]));
+  f.src = `../index.html?demo=1#/week/${day}`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const txt = (el) => el ? el.textContent.trim().replace(/\s+/g, ' ') : '(none)';
+  const btns = () => [...q('#finish').querySelectorAll('button')].map(txt).join(' / ');
+  const cell = () => JSON.parse(localStorage.getItem('cc.demoSheet')).find((r) => r[0] === day && !r[5])[14];
+  const typeIn = (el, v) => { el.value = v; el.dispatchEvent(new W.Event('input', { bubbles: true })); };
+  try {
+    W.location.hash = `#/s/${day}/AM`; await wait(500);
+    log('end of workout: ' + txt(q('.short-card')).slice(0, 130) + '\n  buttons: ' + btns());
+    if (location.search.includes('shot')) { q('#finish').scrollIntoView({ block: 'center' }); return; }
+    const card = qa('.ex')[2]; [...card.querySelectorAll('.set-row')].forEach((r) => { typeIn(r.querySelector('[data-s="w"]'), '20'); typeIn(r.querySelector('[data-s="r"]'), '10'); });
+    await wait(100); log('after logging raises (10 of 13 sets): ' + txt(q('.short-card .small')));
+    q('#completeShort').click(); await wait(3500);
+    log('week: ' + txt(qa('.sess-line').find((x) => /Shortened/.test(x.textContent))) + ' | sheet: ' + cell());
+    W.location.hash = `#/new/${next}/AM/${encodeURIComponent(T)}`; await wait(500);
+    log('next push: ' + txt(q('[data-copy]')) + '\n  note: ' + txt(q('[data-copy]').previousElementSibling) + '\n  older list: ' + txt(q('.older-day')).slice(0, 60));
+    q('[data-copy]').click(); await wait(600);
+    log('copied: ' + qa('.ex').length + ' exercises, skipped: ' + qa('.ex.skipped').length + ' | press Last: ' + txt(qa('.ex')[0].querySelector('.last')));
+    W.location.hash = `#/day/${day}`; await wait(400); q('[data-short]').click(); await wait(3500);
+    log('day view, count as full: ' + txt(q('.done-note')) + ' | sheet: ' + cell());
+    W.location.hash = `#/s/${day}/AM`; await wait(400);
+    log('completed as full: ' + btns()); q('#toShort').click(); await wait(100); log('  marked: ' + txt(q('.done-banner')) + ' | ' + btns());
+    q('#undoDone').click(); await wait(3300); log('  undone, sheet: "' + cell() + '"');
+    log('DONE');
+  } catch (e) { log('ERROR ' + e.stack); }
+})();
+</script>

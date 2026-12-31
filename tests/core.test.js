@@ -1,4 +1,4 @@
-import { parseTrainingPlan, parseAppRows, parseGarminRows, fmtMinutes, splitCombined, splitDrop, dropCells, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats, isCardioName, normalizeGroups, splitGroup, groupLabels } from '../js/core.js?v=4';
+import { looksShort, parseTrainingPlan, parseAppRows, parseGarminRows, fmtMinutes, splitCombined, splitDrop, dropCells, sessionToRows, History, compareSets, topSet, cloneStructure, normType, exKey, parseDateLabel, displayType, isLiftType, isPortable, orderedTypes, sessionDiff, DEFAULT_LOCATION, splitWarmups, warmups, working, fmtSet, fmtTop, unitOf, varKey, overloadStatus, prOf, movementKey, insightStats, isCardioName, normalizeGroups, splitGroup, groupLabels } from '../js/core.js?v=4';
 import { demoSourceRows } from '../js/demo.js';
 
 let fails = 0;
@@ -335,6 +335,28 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   const c = cloneStructure(src, '2026-12-22', 'AM');
   eq([c.exercises[0].time, c.exercises[0].w], ['', '150'], 'station weight carries over, time does not');
   eq(new History([src, c]).lastStation('Sled push', '2026-12-29').ex.time, '3:00', 'carried weight does not hide the last real time');
+}
+
+
+// ---------- Shortened workouts ----------
+{
+  const ex = (name, n, w = '100', o = {}) => ({ name, variation: 'Cable', notes: '', sets: Array.from({ length: n }, () => ({ w, r: '10' })), ...o });
+  const day = (date, exercises, o = {}) => ({ date, slot: 'AM', source: 'app', type: 'Strength: Push', location: '', miles: '', notes: '', exercises, ...o });
+  const full = day('2026-12-21', [ex('Bench', 4), ex('Fly', 3), ex('Core', 3)], { done: true });
+  const cut = day('2026-12-31', [ex('Bench', 4, '120'), ex('Fly', 3), ex('Core', 3, '', { skipped: true })], { done: true, short: true });
+  eq(looksShort(cut, full), { cut: ['Core'], sets: 7, refSets: 10 }, 'short: skipped exercise spotted');
+  eq(looksShort(day('2026-12-31', full.exercises), full), null, 'short: a full day is not flagged');
+  eq(looksShort(day('2026-12-31', [ex('Bench', 4), ex('Fly', 3), ex('Core', 2)]), full), null, 'short: one set fewer is not flagged');
+  eq(looksShort(day('2026-12-31', [ex('Bench', 4), ex('Fly', 3)]), full).sets, 7, 'short: deleted exercise spotted by set count');
+  eq(looksShort(day('2026-12-31', [{ name: 'Bench', variation: '', notes: '', sets: [{ w: '', r: '' }] }]), full), null, 'short: untouched plan is not flagged');
+  const rows = sessionToRows(cut), back = parseAppRows(rows)[0];
+  eq([rows[0][14], back.done, back.short], ['Shortened', true, true], 'short: saved in the Completed column');
+  eq(parseAppRows(sessionToRows(full))[0].short, undefined, 'short: full days unchanged');
+  const h = new History([full, cut]);
+  eq(h.lastOfType('Push', '2027-01-05').date, '2026-12-21', 'short: copy uses the last full day');
+  eq(h.last('Bench', 'Cable', { before: '2027-01-05' })?.session.date, '2026-12-31', 'short: Last still uses the shortened day');
+  eq(Math.max(...h.records('Bench', 'Cable', undefined, '2027-01-05').map((x) => x.w)), 120, 'short: PRs still count');
+  eq(new History([cut]).lastOfType('Push', '2027-01-05').date, '2026-12-31', 'short: used when there is no full day');
 }
 
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');

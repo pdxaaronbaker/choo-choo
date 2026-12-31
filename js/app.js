@@ -1,10 +1,10 @@
 import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
-  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isStation, isIntervalType, isPlannedType,  isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=48';
-import { auth } from './google.js?v=48';
-import { Store } from './store.js?v=48';
+  fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isStation, looksShort, isIntervalType, isPlannedType,  isCardioName, normalizeGroups, groupLabels, fmtMinutes,
+} from './core.js?v=49';
+import { auth } from './google.js?v=49';
+import { Store } from './store.js?v=49';
 
 // ---------- setup ----------
 
@@ -225,7 +225,7 @@ function renderWeek(anchor) {
       <div class="day-date"><span>${DOW[toDate(d).getDay()]}</span><b>${toDate(d).getDate()}</b></div>
       <div class="day-body">${shown.length ? shown.map((s) => `
         <div class="sess-line ${s.done ? 'is-done' : ''}">${doneBox(s)}<span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(shortType(s.type) || 'Workout')}</span>
-        <span class="muted small">${s.done ? '<b class="done-note">Workout completed</b>' : [s.exercises.length ? `${s.exercises.length} ex${s.exercises.some(hasData) ? '' : ' · planned'}` : '', s.miles ? `${esc(s.miles)} mi` : '', s.source === 'sheet' ? 'sheet' : ''].filter(Boolean).join(' · ')}</span></div>`).join('') : '<span class="muted small">Nothing planned</span>'}
+        <span class="muted small">${s.done ? `<b class="done-note">${s.short ? 'Shortened workout completed' : 'Workout completed'}</b>` : [s.exercises.length ? `${s.exercises.length} ex${s.exercises.some(hasData) ? '' : ' · planned'}` : '', s.miles ? `${esc(s.miles)} mi` : '', s.source === 'sheet' ? 'sheet' : ''].filter(Boolean).join(' · ')}</span></div>`).join('') : '<span class="muted small">Nothing planned</span>'}
       </div>${workoutButton(d, shown)}</a>`;
   }
   html += '</div>';
@@ -293,6 +293,7 @@ function toggleDone(key) {
   if (!cur) return;
   const copy = JSON.parse(JSON.stringify(cur));
   copy.done = !cur.done;
+  if (!copy.done) delete copy.short;
   store.upsert(copy);
 }
 
@@ -393,7 +394,7 @@ function sessionBlock(s) {
   return `<div class="card">
     <div class="card-head">
       ${doneBox(s)}<span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(displayType(s.type) || 'Workout')}</span>
-      ${s.done ? '<b class="small done-note">Completed</b>' : ''}
+      ${s.done ? `<b class="small done-note">${s.short ? 'Completed · shortened' : 'Completed'}</b>` : ''}
       ${s.miles ? `<span class="small"><b>${esc(s.miles)}</b> mi</span>` : ''}
       ${isPlannedType(s.type) && !isHome(sessionLoc(s)) ? `<span class="small loc">@ ${esc(sessionLoc(s))}</span>` : ''}
       <span class="muted small src">${editable ? 'App' : 'Training Plan'}</span>
@@ -417,6 +418,7 @@ function sessionBlock(s) {
       ${editable ? `<button class="btn primary" data-go="#/s/${s.date}/${s.slot}">Open</button>` : ''}
       <button class="btn" data-dayedit="${key}|type">Change type</button>
       ${showMiles ? `<button class="btn" data-dayedit="${key}|miles">${s.miles ? 'Edit miles' : '+ Add miles'}</button>` : ''}
+      ${editable && s.done && isPlannedType(s.type) && s.exercises.length ? `<button class="btn" data-short="${key}">${s.short ? 'Count as full workout' : 'Mark as shortened'}</button>` : ''}
       ${!editable && s.exercises.length ? `<button class="btn" data-repeat="${s.date}|${s.slot}">Repeat this workout</button>` : ''}
       ${!editable && !s.exercises.length && isPlannedType(s.type) ? `<button class="btn" data-go="#/new/${s.date}/${s.slot}/${encodeURIComponent(displayType(s.type))}">Plan this workout</button>` : ''}
     </div></div>`;
@@ -492,9 +494,10 @@ function pastDaysHtml(date, type) {
     if (!diff.length) return 'Same exercises and machines';
     return diff.slice(0, 4).map(esc).join(' · ') + (diff.length > 4 ? ` · +${diff.length - 4} more` : '');
   };
-  return `<button class="btn primary big" data-copy="${lastSame.date}|${lastSame.slot}">Copy last ${esc(shortType(type))} · ${nice(lastSame.date)}${isHome(sessionLoc(lastSame)) ? '' : ` @ ${esc(sessionLoc(lastSame))}`}<br><span class="small">${exNames(lastSame)}</span></button>
+  const newer = lastSame.short ? null : store.history.sessions.find((s) => s.short && s.date < date && s.date > lastSame.date && normType(s.type) === normType(type));
+  return `${newer ? `<p class="small muted">${nice(newer.date)} was shortened, so this copies your last full one. Your numbers from ${niceShort(newer.date)} still show as Last.</p>` : ''}<button class="btn primary big" data-copy="${lastSame.date}|${lastSame.slot}">Copy last ${esc(shortType(type))} · ${nice(lastSame.date)}${isHome(sessionLoc(lastSame)) ? '' : ` @ ${esc(sessionLoc(lastSame))}`}<br><span class="small">${exNames(lastSame)}</span></button>
     ${others.length ? `<label class="lbl">Or an older ${esc(shortType(type))} day. Shows what was different from ${niceShort(lastSame.date)}.</label>
-      ${others.map((s) => `<button class="btn block older-day" data-copy="${s.date}|${s.slot}"><b>${nice(s.date)}</b><span class="small diff">${diffLine(s)}</span></button>`).join('')}` : ''}`;
+      ${others.map((s) => `<button class="btn block older-day" data-copy="${s.date}|${s.slot}"><b>${nice(s.date)}${s.short ? ' · shortened' : ''}</b><span class="small diff">${diffLine(s)}</span></button>`).join('')}` : ''}`;
 }
 
 function renderNew(date, slot = 'AM', type = '', locParam = '') {
@@ -574,12 +577,33 @@ function renderSession(date, slot, forceMode) {
       <div class="inline"><label class="lbl">Miles</label><input id="sMiles" inputmode="decimal" value="${esc(draft.miles)}"></div>
       <label class="lbl">Notes</label><textarea id="sNotes" rows="2">${esc(draft.notes)}</textarea>
     </div>
-    ${draft.done
-      ? '<div class="done-banner">✓ Workout completed <button class="btn small link" id="undoDone">Mark not complete</button></div><button class="btn primary big" id="done">Save and close</button>'
-      : '<button class="btn primary big complete-btn" id="complete">✓ Complete workout</button><button class="btn block" id="done">Save and close</button>'}
+    <div id="finish">${finishHtml()}</div>
     <button class="btn danger block" id="delSession">Delete session</button>
     <datalist id="dl-ex">${store.history.exerciseNames().map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`;
   bindSession();
+}
+
+// End of the workout. If it looks cut short, offer to finish it as shortened: sets, PRs
+// and overload still count, but "Copy last" keeps using the last full day.
+function finishHtml() {
+  const canShort = isPlannedType(draft.type) && draft.exercises.length > 0;
+  const ref = canShort ? store.history.lastOfType(draft.type, draft.date) : null;
+  const cut = canShort ? looksShort(draft, ref) : null;
+  const names = cut ? cut.cut.slice(0, 3).join(', ') + (cut.cut.length > 3 ? ` and ${cut.cut.length - 3} more` : '') : '';
+  const why = cut ? [names && `Not done: ${names}`, ref && cut.sets < cut.refSets && `${cut.sets} sets vs ${cut.refSets} on ${niceShort(ref.date)}`].filter(Boolean).map(esc).join('<br>') : '';
+  const note = '<p class="small muted">Shortened still counts for PRs and progressive overload. Next time, Copy last uses your last full workout.</p>';
+  if (draft.done) {
+    return `<div class="done-banner">✓ ${draft.short ? 'Shortened workout completed' : 'Workout completed'} <button class="btn small link" id="undoDone">Mark not complete</button></div>
+      ${canShort ? (draft.short
+        ? '<button class="btn block" id="toFull">Count as a full workout</button>'
+        : `${cut ? `<div class="card short-card"><b>Looks like a shortened workout</b><div class="small">${why}</div>${note}</div>` : ''}<button class="btn block" id="toShort">Mark as shortened</button>`) : ''}
+      <button class="btn primary big" id="done">Save and close</button>`;
+  }
+  return `${cut ? `<div class="card short-card"><b>Finishing here? This looks like a shortened workout</b><div class="small">${why}</div>${note}
+      <button class="btn primary big complete-btn" id="completeShort">✓ Complete as shortened</button>
+      <button class="btn block" id="complete">✓ Complete as full workout</button></div>`
+    : `<button class="btn primary big complete-btn" id="complete">✓ Complete workout</button>${canShort ? '<button class="btn block" id="completeShort">Complete as shortened</button>' : ''}`}
+    <button class="btn block" id="done">Save and close</button>`;
 }
 
 function curLoc() {
@@ -1087,6 +1111,8 @@ function saveDraft(immediate) {
   clearTimeout(saveT);
   const fn = () => store.upsert(JSON.parse(JSON.stringify(draft)));
   if (immediate) fn(); else saveT = setTimeout(fn, 400);
+  const fin = document.getElementById('finish');
+  if (fin) { const html = finishHtml(); if (fin._html !== html) { fin.innerHTML = html; fin._html = html; } }
 }
 
 function rerenderCard(i) {
@@ -1482,23 +1508,21 @@ function bindSession() {
   bindField('sMiles', 'miles', (v) => v.trim());
   bindField('sNotes', 'notes');
 
-  document.getElementById('done').onclick = () => {
+  // Finish buttons are redrawn as sets are logged, so listen on their container.
+  document.getElementById('finish').onclick = (ev) => {
+    const id = ev.target.closest('button')?.id;
+    if (!id) return;
+    if (id === 'complete' || id === 'completeShort' || id === 'done') {
+      if (id !== 'done') { draft.done = true; draft.short = id === 'completeShort'; }
+      saveDraft(true);
+      store.sync();
+      goBack(`#/week/${draft.date}`);
+      return;
+    }
+    if (id === 'undoDone') { draft.done = false; draft.short = false; }
+    if (id === 'toShort') draft.short = true;
+    if (id === 'toFull') draft.short = false;
     saveDraft(true);
-    store.sync();
-    goBack(`#/week/${draft.date}`);
-  };
-  const complete = document.getElementById('complete');
-  if (complete) complete.onclick = () => {
-    draft.done = true;
-    saveDraft(true);
-    store.sync();
-    goBack(`#/week/${draft.date}`);
-  };
-  const undo = document.getElementById('undoDone');
-  if (undo) undo.onclick = () => {
-    draft.done = false;
-    saveDraft(true);
-    renderSession(draft.date, draft.slot);
   };
   document.getElementById('delSession').onclick = () => {
     if (!confirm('Delete this session from the Workout Log tab?')) return;
@@ -1569,6 +1593,8 @@ function renderSettings() {
 
 document.addEventListener('click', (ev) => {
   const dn = ev.target.closest('[data-done]');
+  const sh = ev.target.closest('[data-short]');
+  if (sh) { ev.preventDefault(); patchSession(sh.dataset.short, { short: !store.get(sh.dataset.short)?.short }); return; }
   if (dn) { ev.preventDefault(); ev.stopPropagation(); toggleDone(dn.dataset.done); if (route().name === 'day') renderDay(route().args[0]); return; }
   const bk = ev.target.closest('[data-back]');
   if (bk) { ev.preventDefault(); goBack(bk.dataset.back); return; }
