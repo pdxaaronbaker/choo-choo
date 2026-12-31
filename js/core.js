@@ -644,12 +644,51 @@ export class History {
     const mk = movementKey(name, variation);
     const portable = isPortable(variation);
     const l = locKey(location);
+    let cut = null; // newest entry, if it's from a shortened workout
     for (const s of this.sessions) {
       if (before && s.date >= before) continue;
       if (!portable && location !== undefined && History.loc(s) !== l) continue;
-      for (const e of s.exercises) if (hasData(e) && !isCardio(e) && movementKey(e.name, e.variation) === mk) return { session: s, ex: e };
+      const e = s.exercises.find((x) => hasData(x) && !isCardio(x) && movementKey(x.name, x.variation) === mk);
+      if (!e) continue;
+      if (s.short) { if (!cut || loggedCount(e) > loggedCount(cut.ex)) cut = { session: s, ex: e }; continue; }
+      // Cut to fewer sets that day: compare against the last time it was done in full.
+      if (cut && loggedCount(e) <= loggedCount(cut.ex)) return cut;
+      return { session: s, ex: e, ...(cut ? { cut } : {}) };
     }
-    return null;
+    return cut;
+  }
+
+  // What "Copy last" copies. The last full workout, except that exercises done in full on
+  // a later shortened day come from that day (its machine and set count). Exercises cut
+  // that day stay as they were in the full workout. parts says what came from where.
+  copySource(type, before) {
+    const base = this.lastOfType(type, before);
+    if (!base) return null;
+    const full = this.original(base.date, base.slot) || base;
+    const list = full.exercises.map((e) => ({ e, date: full.date }));
+    const n = normType(type);
+    const later = full.short ? [] : this.sessions.filter((s) => s.short && normType(s.type) === n && s.date > full.date
+      && (!before || s.date < before) && History.loc(s) === History.loc(full)).reverse(); // oldest first
+    for (const s of later) {
+      const used = new Set();
+      const slotFor = (e) => {
+        const free = (x) => !used.has(x);
+        return list.find((x) => free(x) && movementKey(x.e.name, x.e.variation) === movementKey(e.name, e.variation))
+          || list.find((x) => free(x) && exKey(x.e.name) === exKey(e.name) && !s.exercises.some((y) => movementKey(y.name, y.variation) === movementKey(x.e.name, x.e.variation)));
+      };
+      for (const e of s.exercises) {
+        const done = isStation(e) || (isCardio(e) ? !!(e.min || e.mi) : loggedCount(e) > 0);
+        const at = slotFor(e);
+        if (at) used.add(at);
+        if (!done) continue;
+        const { group, ...rest } = e;
+        if (!at) { const x = { e: rest, date: s.date }; list.push(x); used.add(x); } // added that day
+        else if (loggedCount(e) >= loggedCount(at.e)) { at.e = { ...rest, ...(at.e.group ? { group: at.e.group } : {}) }; at.date = s.date; }
+      }
+    }
+    const parts = [...new Set(list.map((x) => x.date))].sort().reverse()
+      .map((date) => ({ date, names: list.filter((x) => x.date === date).map((x) => cleanName(x.e.name)) }));
+    return { ...full, exercises: list.map((x) => x.e), parts };
   }
 
   lastAny(name, before) {
@@ -876,13 +915,15 @@ export const PO_VOLUME_FLOOR = 0.9;
 
 const loggedSet = (s) => { const p = bestPair(s); return p && !isNaN(p.r) && p.r > 0 ? p : null; };
 
+const loggedCount = (e) => (e.skipped || isCardio(e) ? 0 : working(e).filter(loggedSet).length);
+
 // Does this lifting day look cut short? Compares it to its own plan and to the last
 // full day of the same type. Returns { cut: [names not done], sets, refSets } or null.
 // One missed finisher on an otherwise full day doesn't count as short.
 export const SHORT_SETS = 0.9; // under 90% of last time's sets, or 2+ exercises not done
 export function looksShort(s, ref) {
   if (!isLiftType(s.type)) return null;
-  const nSets = (e) => (e.skipped || isCardio(e) ? 0 : working(e).filter(loggedSet).length);
+  const nSets = loggedCount;
   const did = (e) => !e.skipped && (isCardio(e) ? !!(e.min || e.mi) : nSets(e) > 0);
   const total = (x) => x.exercises.reduce((n, e) => n + nSets(e), 0);
   const list = s.exercises.filter((e) => cleanName(e.name));

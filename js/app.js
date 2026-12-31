@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isStation, looksShort, isIntervalType, isPlannedType,  isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=49';
-import { auth } from './google.js?v=49';
-import { Store } from './store.js?v=49';
+} from './core.js?v=50';
+import { auth } from './google.js?v=50';
+import { Store } from './store.js?v=50';
 
 // ---------- setup ----------
 
@@ -485,6 +485,13 @@ function pastDays(date, type) {
   return { lastSame, others };
 }
 
+// "latest" = the last full version of every exercise; otherwise exactly that day.
+function copyFrom(key, type, date) {
+  if (key === 'latest') return store.history.copySource(type, date);
+  const [d, sl] = key.split('|');
+  return store.history.original(d, sl);
+}
+
 function pastDaysHtml(date, type) {
   const { lastSame, others } = pastDays(date, type);
   if (!lastSame) return '';
@@ -494,8 +501,14 @@ function pastDaysHtml(date, type) {
     if (!diff.length) return 'Same exercises and machines';
     return diff.slice(0, 4).map(esc).join(' · ') + (diff.length > 4 ? ` · +${diff.length - 4} more` : '');
   };
-  const newer = lastSame.short ? null : store.history.sessions.find((s) => s.short && s.date < date && s.date > lastSame.date && normType(s.type) === normType(type));
-  return `${newer ? `<p class="small muted">${nice(newer.date)} was shortened, so this copies your last full one. Your numbers from ${niceShort(newer.date)} still show as Last.</p>` : ''}<button class="btn primary big" data-copy="${lastSame.date}|${lastSame.slot}">Copy last ${esc(shortType(type))} · ${nice(lastSame.date)}${isHome(sessionLoc(lastSame)) ? '' : ` @ ${esc(sessionLoc(lastSame))}`}<br><span class="small">${exNames(lastSame)}</span></button>
+  const parts = store.history.copySource(type, date).parts;
+  const mixed = parts.length > 1;
+  const where = isHome(sessionLoc(lastSame)) ? '' : ` @ ${esc(sessionLoc(lastSame))}`;
+  const from = mixed
+    ? parts.map((p) => `<br><span class="small">${nice(p.date)}: ${p.names.map(esc).join(', ')}</span>`).join('')
+    : `<br><span class="small">${exNames(lastSame)}</span>`;
+  return `<button class="btn primary big" data-copy="latest">Copy last ${esc(shortType(type))}${mixed ? '' : ` · ${nice(lastSame.date)}`}${where}${from}</button>
+    ${mixed ? `<p class="small muted">Each exercise comes from the last time you did it in full.</p>` : ''}
     ${others.length ? `<label class="lbl">Or an older ${esc(shortType(type))} day. Shows what was different from ${niceShort(lastSame.date)}.</label>
       ${others.map((s) => `<button class="btn block older-day" data-copy="${s.date}|${s.slot}"><b>${nice(s.date)}${s.short ? ' · shortened' : ''}</b><span class="small diff">${diffLine(s)}</span></button>`).join('')}` : ''}`;
 }
@@ -530,8 +543,7 @@ function renderNew(date, slot = 'AM', type = '', locParam = '') {
     replaceTo(`#/s/${date}/${slot}`);
   };
   $app.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => {
-    const [d, sl] = b.dataset.copy.split('|');
-    const src = store.history.original(d, sl);
+    const src = copyFrom(b.dataset.copy, chosen, date);
     if (store.get(sessionKey(date, slot)) && !confirm(`Replace the existing ${slot} session?`)) return;
     store.upsert(cloneStructure(src, date, slot, chosen, locNow()));
     replaceTo(`#/s/${date}/${slot}`);
@@ -584,14 +596,14 @@ function renderSession(date, slot, forceMode) {
 }
 
 // End of the workout. If it looks cut short, offer to finish it as shortened: sets, PRs
-// and overload still count, but "Copy last" keeps using the last full day.
+// and overload still count, but "Copy last" restores whatever was cut (see copySource).
 function finishHtml() {
   const canShort = isPlannedType(draft.type) && draft.exercises.length > 0;
   const ref = canShort ? store.history.lastOfType(draft.type, draft.date) : null;
   const cut = canShort ? looksShort(draft, ref) : null;
   const names = cut ? cut.cut.slice(0, 3).join(', ') + (cut.cut.length > 3 ? ` and ${cut.cut.length - 3} more` : '') : '';
   const why = cut ? [names && `Not done: ${names}`, ref && cut.sets < cut.refSets && `${cut.sets} sets vs ${cut.refSets} on ${niceShort(ref.date)}`].filter(Boolean).map(esc).join('<br>') : '';
-  const note = '<p class="small muted">Shortened still counts for PRs and progressive overload. Next time, Copy last uses your last full workout.</p>';
+  const note = '<p class="small muted">Shortened still counts for PRs and progressive overload. Next time, Copy last takes each exercise from the last time you did it in full.</p>';
   if (draft.done) {
     return `<div class="done-banner">✓ ${draft.short ? 'Shortened workout completed' : 'Workout completed'} <button class="btn small link" id="undoDone">Mark not complete</button></div>
       ${canShort ? (draft.short
@@ -852,7 +864,7 @@ function lastBrief(same, any, ref, e) {
     const best = store.history.best(e.name, e.variation, loc, draft.date);
     const alias = exKey(same.ex.name) !== exKey(e.name) || varKey(same.ex.variation) !== varKey(e.variation)
       ? ` as ${esc(cleanName(same.ex.name))}${same.ex.variation ? ' / ' + esc(same.ex.variation) : ''}` : '';
-    return `<div class="muted small">Last ${niceShort(same.session.date)}${alias}${best ? ` · Best ${esc(fmtTop(best.top))} (${niceShort(best.date)})` : ''}</div>`;
+    return `<div class="muted small">Last ${niceShort(same.session.date)}${alias}${best ? ` · Best ${esc(fmtTop(best.top))} (${niceShort(best.date)})` : ''}${same.cut ? ` · cut short ${niceShort(same.cut.session.date)}` : ''}</div>`;
   }
   if (ref) return `<div class="muted small">Last column is from <b>${esc(ref.ex.variation || 'no variation')}</b>${atTag(ref.session)}, ${niceShort(ref.session.date)}</div>`;
   return lastLine(same, any, e);
@@ -1283,8 +1295,7 @@ function bindReorder(exlist) {
 function bindSession() {
   $app.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { mode = b.dataset.mode; renderSession(draft.date, draft.slot); });
   $app.querySelectorAll('#pastDays [data-copy]').forEach((b) => b.onclick = () => {
-    const [d, sl] = b.dataset.copy.split('|');
-    const src = store.history.original(d, sl);
+    const src = copyFrom(b.dataset.copy, draft.type, draft.date);
     if (!src) return;
     draft.exercises = cloneStructure(src, draft.date, draft.slot, draft.type, sessionLoc(draft)).exercises;
     saveDraft(true);

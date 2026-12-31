@@ -354,8 +354,19 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   eq(parseAppRows(sessionToRows(full))[0].short, undefined, 'short: full days unchanged');
   const h = new History([full, cut]);
   eq(h.lastOfType('Push', '2027-01-05').date, '2026-12-21', 'short: copy uses the last full day');
-  eq(h.last('Bench', 'Cable', { before: '2027-01-05' })?.session.date, '2026-12-31', 'short: Last still uses the shortened day');
+  eq(h.last('Bench', 'Cable', '2027-01-05')?.session.date, '2026-12-31', 'short: Last still uses the shortened day');
   eq(Math.max(...h.records('Bench', 'Cable', undefined, '2027-01-05').map((x) => x.w)), 120, 'short: PRs still count');
+  const A = { group: 'A' };
+  const f2 = day('2026-12-21', [{ ...ex('Press', 4), variation: 'Machine' }, ex('Dips', 3), ex('Core', 3, '90', A), { ...ex('Tricep', 3, '68', A), variation: 'Overhead cable' }], { done: true });
+  const c2 = day('2026-12-31', [{ ...ex('Press', 4, '60'), variation: 'DB press' }, ex('Dips', 2, '120'), ex('Core', 3, '', { ...A, skipped: true }), { ...ex('Tricep', 2, '50', A), variation: 'Cable pushdown' }, ex('Shrug', 2)], { done: true, short: true });
+  const h2 = new History([f2, c2]), src = h2.copySource('Push', '2027-01-05');
+  eq(src.exercises.map((e) => [e.name, e.variation, e.sets.length, e.group || ''].join('/')),
+    ['Press/DB press/4/', 'Dips/Cable/3/', 'Core/Cable/3/A', 'Tricep/Overhead cable/3/A', 'Shrug/Cable/2/'], 'short: copy mixes full exercises from both days');
+  eq(src.parts, [{ date: '2026-12-31', names: ['Press', 'Shrug'] }, { date: '2026-12-21', names: ['Dips', 'Core', 'Tricep'] }], 'short: copy says where each came from');
+  eq([h2.last('Dips', 'Cable', '2027-01-05').session.date, h2.last('Dips', 'Cable', '2027-01-05').cut.session.date], ['2026-12-21', '2026-12-31'], 'short: Last for a cut exercise is the last full one');
+  eq(h2.last('Press', 'DB press', '2027-01-05').session.date, '2026-12-31', 'short: Last for a full exercise is that day');
+  eq(Math.max(...h2.records('Dips', 'Cable', undefined, '2027-01-05').map((x) => x.w)), 120, 'short: a PR on a cut exercise still counts');
+  eq(h2.copySource('Push', '2026-12-31').parts.length, 1, 'short: later days never leak into an earlier copy');
   eq(new History([cut]).lastOfType('Push', '2027-01-05').date, '2026-12-31', 'short: used when there is no full day');
 }
 
