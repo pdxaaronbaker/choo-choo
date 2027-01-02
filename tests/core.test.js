@@ -370,4 +370,17 @@ eq(parseAppRows(sessionToRows({ date: '2999-03-01', slot: 'AM', type: 'Surf', ex
   eq(new History([cut]).lastOfType('Push', '2027-01-05').date, '2026-12-31', 'short: used when there is no full day');
 }
 
+
+// ---------- Bodyweight plus added weight ----------
+{
+  const bw = (w, r) => ({ name: 'Box jumps', variation: '', sets: [1, 2, 3].map(() => ({ w, r, u: 'bw' })) });
+  const st = (a, b) => { const x = insightStats(a, b); return [x.basis, x.overall, x.weight.delta]; };
+  eq(fmtSet(bw('20', '10').sets[0]), 'BW +20 lbs × 10', 'bw+: display');
+  eq(st(bw('20', '10'), bw('', '10')), ['added', null, 20], 'bw+: vest added shows +20, not a percent');
+  eq(st(bw('', '12'), bw('20', '10')), ['added', null, -20], 'bw+: vest off is not -100%');
+  eq(st(bw('20', '12'), bw('20', '10')), ['reps', 20, 0], 'bw+: same vest compares reps');
+  eq(overloadStatus(bw('20', '8'), bw('', '10')).state, 'reached', 'bw+: heavier counts as overload');
+  eq(overloadStatus({ ...bw('30', '8'), sets: [...bw('30', '8').sets.slice(0, 1), ...bw('10', '12').sets.slice(0, 2)] }, bw('20', '10')).state, 'reached', 'bw+: no false volume drop');
+}
+
 print(fails ? `\n${fails} FAILED` : '\nALL PASSED');

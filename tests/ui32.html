@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><title>ui test 32</title>
+<style>body{margin:0}iframe{width:390px;height:844px;border:0}</style>
+<pre id="log"></pre><script>if (location.search.includes('shot')) document.getElementById('log').style.display='none';</script>
+<iframe id="f"></iframe>
+<script>
+// Bodyweight plus added weight: "+20", switching to BW keeps the number, honest comparisons.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (n) => { const d = new Date(Date.now() + n * 864e5); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+(async () => {
+  localStorage.clear();
+  const T = 'Strength: Legs', mk = (d, w, r, u, done) => [[d, 'AM', T, '', '', '', '', '', '', '', '', 'x', 'Compound Solana Beach', '', done, ''],
+    ...[1, 2, 3].map((n) => [d, 'AM', T, '', 1, 'Zed jumps', 'Explosive', n, w, r, '', 'x', 'Compound Solana Beach', u, '', ''])];
+  localStorage.setItem('cc.demoSheet', JSON.stringify([...mk(iso(-1), '', 10, 'BW', true), ...mk(iso(0), '', '', 'lb', '')]));
+  f.src = `../index.html?demo=1#/week/${iso(0)}`; await wait(1500);
+  const W = f.contentWindow, D = () => f.contentDocument, q = (s) => D().querySelector(s), qa = (s) => [...D().querySelectorAll(s)];
+  const txt = (el) => el ? el.textContent.trim().replace(/\s+/g, ' ') : '(none)';
+  const rows = () => qa('.ex .set-row'), typeIn = (el, v) => { el.value = v; el.dispatchEvent(new W.Event('input', { bubbles: true })); };
+  const plus = (i) => W.getComputedStyle(rows()[i].querySelector('.cell'), '::before').content;
+  try {
+    W.location.hash = `#/s/${iso(0)}/AM`; await wait(500);
+    typeIn(rows()[0].querySelector('[data-s="w"]'), '20');
+    for (let i = 0; i < 3; i++) { const u = rows()[i].querySelector('[data-s="u"]'); u.value = 'bw'; u.dispatchEvent(new W.Event('input', { bubbles: true })); u.dispatchEvent(new W.Event('change', { bubbles: true })); }
+    log('typed 20, then picked BW: box = ' + rows()[0].querySelector('[data-s="w"]').value + ', sign ' + plus(0) + ' | empty BW box: "' + rows()[1].querySelector('[data-s="w"]').placeholder + '", sign ' + plus(1));
+    typeIn(rows()[1].querySelector('[data-s="w"]'), '+20'); log('typed "+20": box = ' + rows()[1].querySelector('[data-s="w"]').value);
+    typeIn(rows()[2].querySelector('[data-s="w"]'), '20');
+    rows().forEach((r) => typeIn(r.querySelector('[data-s="r"]'), '10'));
+    log('header: ' + txt(q('.ins-head')) + ' | ' + txt(q('.po')) + ' | arrow ' + txt(rows()[1].querySelector('.ind')));
+    q('.ins-head').click(); await wait(300); log('rows: ' + qa('.ins-row').slice(0, 4).map(txt).join(' / '));
+    if (location.search.includes('shot')) return;
+    await wait(3300); log('saved: ' + JSON.parse(localStorage.getItem('cc.demoSheet')).filter((r) => r[0] === iso(0) && r[5]).map((r) => [r[8], r[9], r[13]].join(' ')).join(' / '));
+    log('DONE');
+  } catch (e) { log('ERROR ' + e.stack); }
+})();
+</script>

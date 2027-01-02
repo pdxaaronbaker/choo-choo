@@ -953,7 +953,9 @@ export function overloadStatus(cur, prev) {
   const left = Math.max(0, B.length - A.length);
   if (left) return { state: reasons.length ? 'ontrack' : 'pending', reasons, left, last: B };
   if (!reasons.length) return { state: 'missed', reasons, last: B };
-  if (vb > 0 && va < vb * PO_VOLUME_FLOOR) return { state: 'missed', reasons, volumeDrop: Math.round((1 - va / vb) * 100), last: B };
+  // Bodyweight lifts only know the added weight, so their volume means nothing here.
+  const bodyweight = A.every((p) => p.bw) && B.every((p) => p.bw);
+  if (!bodyweight && vb > 0 && va < vb * PO_VOLUME_FLOOR) return { state: 'missed', reasons, volumeDrop: Math.round((1 - va / vb) * 100), last: B };
   return { state: 'reached', reasons, last: B };
 }
 
@@ -994,9 +996,13 @@ export function insightStats(cur, prev) {
     volume: { cur: sum(A, (p) => (p.w || 0) * p.r), last: sum(B, (p) => (p.w || 0) * p.r) },
   };
   for (const k of ['reps', 'weight', 'volume']) { out[k].delta = out[k].cur - out[k].last; out[k].pct = pct(out[k].cur, out[k].last); }
-  const bwOnly = out.volume.cur === 0 && out.volume.last === 0;
-  out.basis = bwOnly ? 'reps' : 'volume';
-  out.overall = A.length && B.length ? out[out.basis].pct : null;
+  // Bodyweight: the number is weight added on top, so a percentage of it (or of weight x
+  // reps) is misleading. Same added weight compares reps; otherwise show the change itself.
+  const bodyweight = A.length > 0 && A.every((p) => p.bw) && B.every((p) => p.bw);
+  const zero = out.volume.cur === 0 && out.volume.last === 0;
+  out.basis = bodyweight && Math.abs(out.weight.delta) > 0.01 && B.length ? 'added' : bodyweight || zero ? 'reps' : 'volume';
+  out.bodyweight = bodyweight;
+  out.overall = A.length && B.length && out.basis !== 'added' ? out[out.basis].pct : null;
   return out;
 }
 

@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isStation, looksShort, isIntervalType, isPlannedType,  isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=51';
-import { auth } from './google.js?v=51';
-import { Store } from './store.js?v=51';
+} from './core.js?v=52';
+import { auth } from './google.js?v=52';
+import { Store } from './store.js?v=52';
 
 // ---------- setup ----------
 
@@ -772,7 +772,7 @@ function exerciseCard(e, i) {
     return `<div class="set-row ${s.wu ? 'wu' : ''} ${cmp === 'up' ? 'up' : ''}" data-j="${j}">
       <span class="set-n">${label}</span>
       <button class="prev" data-act="fill" ${p ? '' : 'disabled'}>${esc(fmtSet(p && { ...p, drop: undefined })) || '–'}</button>
-      <span class="cell"><input class="w" data-s="w" inputmode="decimal" value="${esc(u === 'bw' && /^bw$/i.test(s.w) ? '' : s.w)}" placeholder="${esc(u === 'bw' ? (pw ? '+' + pw : 'BW') : pw || u)}"><button class="x" data-clear="w" tabindex="-1" aria-label="Clear">×</button></span>
+      <span class="cell ${u === 'bw' ? 'plus' : ''}"><input class="w" data-s="w" inputmode="decimal" value="${esc(u === 'bw' && /^bw$/i.test(s.w) ? '' : s.w)}" placeholder="${esc(u === 'bw' ? (pw ? '+' + pw : 'BW') : pw || u)}"><button class="x" data-clear="w" tabindex="-1" aria-label="Clear">×</button></span>
       <select class="unit" data-s="u">${['lb', 'kg', 'bw'].map((x) => `<option value="${x}" ${u === x ? 'selected' : ''}>${x === 'lb' ? 'lbs' : x === 'kg' ? 'kg' : 'BW'}</option>`).join('')}</select>
       <span class="cell"><input class="r" data-s="r" inputmode="decimal" value="${esc(s.r)}" placeholder="${esc(p ? p.r : 'reps')}"><button class="x" data-clear="r" tabindex="-1" aria-label="Clear">×</button></span>
       <span class="ind ${cmp || ''}">${indText(cmp, pr)}</span>
@@ -1066,6 +1066,7 @@ function insightsHtml(e, ref) {
   // header: overall at a glance
   let head;
   if (!ref) head = '<span class="muted">No previous session to compare</span>';
+  else if (st.basis === 'added') head = `<b class="ind ${pctCls(st.weight.delta)}">${signed(st.weight.delta, 1)} lbs</b> added weight <span class="muted small">reps ${st.reps.delta ? pctTxt(st.reps.pct) : 'matched'}${st.logged < st.lastSets ? `, first ${st.logged} of ${st.lastSets} sets` : ''}</span>`;
   else if (st.overall === null) head = `<span class="muted">Overall vs last time: log a set to see it</span>`;
   else head = `Overall <b class="ind ${pctCls(st.overall)}">${pctTxt(st.overall)}</b> <span class="muted small">${st.basis === 'reps' ? 'reps' : 'weight × reps'}${st.logged < st.lastSets ? `, first ${st.logged} of ${st.lastSets} sets` : ''}</span>`;
   const btn = `<button class="ins-head" data-act="insights">${head}<span class="caret">${open ? '▴' : '▾'}</span></button>`;
@@ -1074,9 +1075,10 @@ function insightsHtml(e, ref) {
   const rows = [];
   if (ref && st.logged) {
     const row = (label, cur, last, delta, p, unit = '') => `<div class="ins-row"><span>${label}</span><span>${cur}${unit} <span class="muted">vs ${last}${unit}</span></span><b class="ind ${pctCls(p)}">${signed(delta, 1)}${unit}${pctTxt(p) ? ` (${pctTxt(p)})` : ''}</b></div>`;
-    if (st.basis !== 'reps') rows.push(row('Avg weight', fmtNum(+st.weight.cur.toFixed(1)), fmtNum(+st.weight.last.toFixed(1)), st.weight.delta, st.weight.pct, ' lbs'));
+    if (st.bodyweight) { if (st.weight.cur || st.weight.last) rows.push(row('Added weight', `+${fmtNum(+st.weight.cur.toFixed(1))}`, `+${fmtNum(+st.weight.last.toFixed(1))}`, st.weight.delta, null, ' lbs')); }
+    else if (st.basis !== 'reps') rows.push(row('Avg weight', fmtNum(+st.weight.cur.toFixed(1)), fmtNum(+st.weight.last.toFixed(1)), st.weight.delta, st.weight.pct, ' lbs'));
     rows.push(row('Total reps', fmtNum(st.reps.cur), fmtNum(st.reps.last), st.reps.delta, st.reps.pct));
-    if (st.basis !== 'reps') rows.push(row('Volume', fmtNum(Math.round(st.volume.cur)), fmtNum(Math.round(st.volume.last)), Math.round(st.volume.delta), st.volume.pct, ' lbs'));
+    if (st.basis === 'volume') rows.push(row('Volume', fmtNum(Math.round(st.volume.cur)), fmtNum(Math.round(st.volume.last)), Math.round(st.volume.delta), st.volume.pct, ' lbs'));
     rows.push(`<div class="ins-row"><span>Sets</span><span>${st.logged} <span class="muted">vs ${st.lastSets}</span></span><b class="ind ${st.logged > st.lastSets ? 'up' : ''}">${st.logged > st.lastSets ? '+' + (st.logged - st.lastSets) : st.logged < st.lastSets ? `${st.lastSets - st.logged} to go` : 'matched'}</b></div>`);
     const a = topSet(e), b = topSet(ref.ex);
     if (a && b) rows.push(`<div class="ins-row"><span>Top set</span><span>${esc(fmtTop(b))} → <b>${esc(fmtTop(a))}</b></span><span></span></div>`);
@@ -1331,6 +1333,8 @@ function bindSession() {
     } else if (ev.target.dataset.s) {
       const row = ev.target.closest('.set-row');
       const j = +row.dataset.j;
+      // BW boxes already show a plus, so a typed one isn't doubled
+      if (ev.target.dataset.s === 'w' && unitOf(e.sets[j]) === 'bw' && /^\+/.test(ev.target.value)) ev.target.value = ev.target.value.replace(/^\++/, '');
       e.sets[j][ev.target.dataset.s] = ev.target.value;
       // update just this row's indicator and the summary, keep focus
       const { ref } = prevFor(e);
@@ -1371,7 +1375,7 @@ function bindSession() {
     if (ev.target.dataset.s === 'u') {
       const i = +ev.target.closest('.ex').dataset.i, j = +ev.target.closest('.set-row').dataset.j;
       const st = draft.exercises[i].sets[j];
-      if (st.u === 'bw' && !/^\+/.test(st.w)) st.w = ''; // BW: weight box becomes optional added weight
+      if (st.u === 'bw') st.w = String(st.w || '').replace(/^(\+|bw)\s*/i, ''); // BW: the number is weight added on top
       rerenderCard(i); saveDraft(true); return;
     }
     const card = ev.target.closest('.ex');

@@ -326,3 +326,7 @@ select.unit { width: 100%; background: var(--card2); color: var(--text); border:
 /* Finishing a workout that looks cut short */
 .short-card { border-color: var(--lift); }
 .short-card .small { margin: 6px 0 0; }
+
+/* Bodyweight: the weight box is what you added, so show it as +20 */
+.cell.plus:has(input:not(:placeholder-shown))::before { content: '+'; position: absolute; left: 9px; top: 50%; transform: translateY(-50%); font-weight: 700; pointer-events: none; z-index: 1; }
+.set-row.up .cell.plus::before { color: var(--up); }
