@@ -2,9 +2,9 @@ import {
   todayISO, displayType, normType, isLiftType, isFootType, shortType, orderedTypes, sessionDiff,
   isPortable, locKey, DEFAULT_LOCATION, warmups, working, unitOf, fmtTop, sessionKey, cloneStructure,
   fmtSet, fmtNum, topSet, volume, compareSets, hasData, exKey, varKey, cleanName, overloadStatus, prOf, movementKey, insightStats, pairs, realDrops, isCardio, isStation, looksShort, isIntervalType, isPlannedType,  isCardioName, normalizeGroups, groupLabels, fmtMinutes,
-} from './core.js?v=50';
-import { auth } from './google.js?v=50';
-import { Store } from './store.js?v=50';
+} from './core.js?v=51';
+import { auth } from './google.js?v=51';
+import { Store } from './store.js?v=51';
 
 // ---------- setup ----------
 
@@ -207,6 +207,8 @@ function renderSignIn() {
 }
 
 // Week view: the planning screen.
+const emptyDay = (d) => (d < todayISO() ? 'Nothing recorded · rest day' : 'Nothing planned');
+
 function renderWeek(anchor) {
   const start = mondayOf(anchor || todayISO());
   const today = todayISO();
@@ -225,7 +227,7 @@ function renderWeek(anchor) {
       <div class="day-date"><span>${DOW[toDate(d).getDay()]}</span><b>${toDate(d).getDate()}</b></div>
       <div class="day-body">${shown.length ? shown.map((s) => `
         <div class="sess-line ${s.done ? 'is-done' : ''}">${doneBox(s)}<span class="chip ${typeClass(s.type)}">${esc(s.slot)} · ${esc(shortType(s.type) || 'Workout')}</span>
-        <span class="muted small">${s.done ? `<b class="done-note">${s.short ? 'Shortened workout completed' : 'Workout completed'}</b>` : [s.exercises.length ? `${s.exercises.length} ex${s.exercises.some(hasData) ? '' : ' · planned'}` : '', s.miles ? `${esc(s.miles)} mi` : '', s.source === 'sheet' ? 'sheet' : ''].filter(Boolean).join(' · ')}</span></div>`).join('') : '<span class="muted small">Nothing planned</span>'}
+        <span class="muted small">${s.done ? `<b class="done-note">${s.short ? 'Shortened workout completed' : 'Workout completed'}</b>` : [s.exercises.length ? `${s.exercises.length} ex${s.exercises.some(hasData) ? '' : ' · planned'}` : '', s.miles ? `${esc(s.miles)} mi` : '', s.source === 'sheet' ? 'sheet' : ''].filter(Boolean).join(' · ')}</span></div>`).join('') : `<span class="muted small">${emptyDay(d)}</span>`}
       </div>${workoutButton(d, shown)}</a>`;
   }
   html += '</div>';
@@ -447,7 +449,7 @@ function renderDay(date) {
     </div>
     <div class="row-actions"><button class="btn small" data-go="#/week/${date}">Week</button></div>
     ${shown.map((s) => sessionBlock(s)).join('')}
-    ${!shown.length ? '<p class="muted center-text">Nothing on this day yet.</p>' : ''}
+    ${!shown.length ? `<p class="muted center-text">${emptyDay(date)}</p>` : ''}
     <div class="row-actions">
       ${!used.has('AM') ? `<button class="btn primary" data-go="#/new/${date}/AM">+ AM session</button>` : ''}
       ${!used.has('PM') ? `<button class="btn primary" data-go="#/new/${date}/PM">+ PM session</button>` : ''}

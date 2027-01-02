@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>ui test 31</title>
+<pre id="log"></pre><iframe id="f" style="width:390px;height:844px;border:0"></iframe>
+<script>
+// Empty days: past says rest day, today and later say nothing planned.
+const log = (m) => (document.getElementById('log').textContent += m + '\n');
+const f = document.getElementById('f'); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (n) => { const d = new Date(Date.now() + n * 864e5); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+(async () => {
+  try {
+    localStorage.clear();
+    f.src = `../index.html?demo=1#/day/${iso(0)}`; await wait(1500);
+    const D = () => f.contentDocument, W = f.contentWindow;
+    for (const n of [-400, -1, 0, 1, 400]) { W.location.hash = `#/day/${iso(n)}`; await wait(250); log(`day ${n}: ` + (D().querySelector('.center-text')?.textContent || '(has a workout)')); }
+    for (const n of [-400, 0, 400]) { W.location.hash = `#/week/${iso(n)}`; await wait(250); log(`week ${n}: ` + [...D().querySelectorAll('.day-row')].map((r) => (r.classList.contains('past') ? 'past' : r.classList.contains('today') ? 'TODAY' : 'next') + '=' + (/Nothing \w+/.exec(r.textContent) || ['workout'])[0]).join(', ')); }
+    log('DONE');
+  } catch (e) { log('ERROR ' + e.stack); }
+})();
+</script>
